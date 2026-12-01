@@ -31,7 +31,7 @@ npx mocha -r ts-node/register 'tests/**/*.ts' -g 'captcha'     # single test by 
 
 - `PdfNotFoundError`: popup, continue with the next item.
 - `NetworkError` (`Zotero.HTTP.request` returned status 0, e.g. DNS block): alert, stop the batch.
-- `BlockedError` (robot check page, or an unexpected HTTP status from Sci-Hub): alert, open the page with `Zotero.openInViewer`, stop. The page must open inside Zotero because it shares Zotero's cookie jar; solving the check in an external browser does not help.
+- `BlockedError` (robot check page, or an unexpected HTTP status from Sci-Hub): alert, open the page with `Zotero.openInViewer`, poll until the user closes that window (`waitForCheck`, 10 min limit), then retry the same item and continue. If Sci-Hub refuses again right after the check, or the window stays open past the limit, the run stops. The page must open inside Zotero because it shares Zotero's cookie jar; solving the check in an external browser does not help. In practice sci-hub.ru asks for the check after roughly 25 requests in quick succession.
 - Any other error (file system, database): popup with the message, continue.
 
 The plugin downloads PDFs itself (`downloadPdf`) and attaches them with `ZoteroUtil.attachPdfToItem`, which mirrors `Zotero.Attachments.importFromURL` (temporary storage directory, `createURLAttachmentFromTemporaryStorageDirectory`, file named by the user's renaming settings). Do not switch back to `importFromURL`: its file type check requires `%PDF-` at byte 0, and Sci-Hub serves PDFs with a leading newline, so every Sci-Hub PDF would be rejected. `PdfUtil.trimToHeader` accepts the header within the first 1024 bytes and drops what precedes it.

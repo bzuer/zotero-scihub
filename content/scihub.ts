@@ -16,6 +16,9 @@ enum HttpCodes {
 
 // Zotero.HTTP.request times out after 30 s by default, short for a large PDF
 const PDF_DOWNLOAD_TIMEOUT_MS = 120000
+// How long the user has to pass Sci-Hub's robot check before the run stops
+const CHECK_TIMEOUT_MS = 600000
+const CHECK_POLL_MS = 500
 
 interface PdfDownload {
   url: URL
@@ -193,11 +196,6 @@ class Scihub {
 
   private async processItems(items: ZoteroItem[]): Promise<void> {
     // WARN: Sequentially go through items, parallel will fail due to rate-limiting
-    // Cycle needs to be broken if scihub asks for Captcha,
-    // then user have to be redirected to the page to fill it in.
-    // The page is opened in Zotero's own browser window because it shares
-    // Zotero's cookie jar: once the captcha is solved there, the next
-    // Zotero.HTTP.request goes through (an external browser keeps the cookie for itself)
     for (const item of items) {
       // Skip items which are not processable
       if (!item.isRegularItem()) { continue }
@@ -216,36 +214,65 @@ class Scihub {
         continue
       }
 
-      try {
-        await this.updateItem(doi, item)
-      } catch (error) {
-        if (error instanceof PdfNotFoundError) {
-          // Do not stop traversing items if PDF is missing for one of them
-          ZoteroUtil.showPopup('PDF not available', `${error.message}.\n"${item.getField('title')}"`, true)
-          continue
-        } else if (error instanceof NetworkError) {
-          // Nothing will work for the other items either: stop, without opening any page
-          Zotero.alert(Zotero.getMainWindow(), 'Sci-Hub',
-            `Cannot reach ${error.host}.\n\
-            Your network may block it (DNS): try another Sci-Hub mirror in the plugin preferences\n\
-            (e.g. https://sci-hub.box/) or another network.`)
-          break
-        } else if (error instanceof BlockedError) {
-          // The other items would be refused too: stop, alert user and open the page in Zotero
-          Zotero.alert(Zotero.getMainWindow(), 'Sci-Hub',
-            `${error.message} while fetching "${item.getField('title')}".\n\
-            The Sci-Hub page will open in Zotero: if it asks whether you are a robot,\n\
-            answer it there, close the window and run "Update Scihub PDF" again.`)
-          Zotero.openInViewer(error.url)
-          break
-        } else {
-          // Unexpected failure (file system, database...): report it and go on with the other items
-          Zotero.logError(error instanceof Error ? error : String(error))
-          ZoteroUtil.showPopup('Download failed', `${error}\n"${item.getField('title')}"`, true)
-          continue
-        }
+      if (!(await this.processItem(doi, item))) break
+    }
+  }
+
+  // Downloads the PDF of one item and reports what went wrong. Returns false when the run has to stop
+  private async processItem(doi: string, item: ZoteroItem, afterCheck = false): Promise<boolean> {
+    const title = item.getField('title')
+    try {
+      await this.updateItem(doi, item)
+    } catch (error) {
+      if (error instanceof PdfNotFoundError) {
+        // Do not stop traversing items if PDF is missing for one of them
+        ZoteroUtil.showPopup('PDF not available', `${error.message}.\n"${title}"`, true)
+      } else if (error instanceof NetworkError) {
+        // Nothing will work for the other items either: stop, without opening any page
+        Zotero.alert(Zotero.getMainWindow(), 'Sci-Hub',
+          `Cannot reach ${error.host}.\n\
+          Your network may block it (DNS): try another Sci-Hub mirror in the plugin preferences\n\
+          (e.g. https://sci-hub.box/) or another network.`)
+        return false
+      } else if (error instanceof BlockedError) {
+        // The other items would be refused too: let the user pass the check, then retry this item.
+        // A second refusal right after the check means it was not passed: stop
+        if (!afterCheck && await this.waitForCheck(error, title)) return this.processItem(doi, item, true)
+        Zotero.alert(Zotero.getMainWindow(), 'Sci-Hub',
+          `${error.message} while fetching "${title}".\n\
+          The run stops: answer the question in the Sci-Hub window,\n\
+          close it and run "Update Scihub PDF" again.`)
+        Zotero.openInViewer(error.url)
+        return false
+      } else {
+        // Unexpected failure (file system, database...): report it and go on with the other items
+        Zotero.logError(error instanceof Error ? error : String(error))
+        ZoteroUtil.showPopup('Download failed', `${error}\n"${title}"`, true)
       }
     }
+    return true
+  }
+
+  // Opens the page in Zotero's own browser window, which shares Zotero's cookie jar: once the
+  // check is passed there, the next Zotero.HTTP.request goes through (an external browser keeps
+  // the cookie for itself). Resolves true when the user closes the window, false on timeout
+  private async waitForCheck(error: BlockedError, title: string): Promise<boolean> {
+    Zotero.alert(Zotero.getMainWindow(), 'Sci-Hub',
+      `${error.message} while fetching "${title}".\n\
+      The Sci-Hub page will open in Zotero: answer the question there ("No"),\n\
+      wait for the article page to appear and close the window. The run then resumes.`)
+    const viewer = Zotero.openInViewer(error.url)
+    if (!viewer) return false
+    // Zotero.openInViewer() offers no close event: poll the window
+    for (let waited = 0; !viewer.closed; waited += CHECK_POLL_MS) {
+      if (waited >= CHECK_TIMEOUT_MS) {
+        Zotero.debug(`scihub: robot check at "${error.url}" not passed within ${CHECK_TIMEOUT_MS} ms`)
+        return false
+      }
+      await Zotero.Promise.delay(CHECK_POLL_MS)
+    }
+    Zotero.debug(`scihub: robot check window closed, retrying "${title}"`)
+    return true
   }
 
   private async updateItem(doi: string, item: ZoteroItem) {

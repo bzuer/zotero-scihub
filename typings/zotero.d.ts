@@ -59,6 +59,10 @@ interface IZotero {
   launchURL: (url: string) => void
   openInViewer: (uri: string, options?: Record<string, any>) => Window | null
 
+  Promise: {
+    delay: (ms: number) => Promise<void>
+  }
+
   Notifier: {
     registerObserver: (observer: ZoteroObserver, types: string[], id: string, priority?: number) => string
     unregisterObserver: (id: string) => void

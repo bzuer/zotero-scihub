@@ -207,8 +207,10 @@ describe('Scihub test', () => {
 
       await Zotero.Scihub.updateItems([regularItem2, regularItem1])
 
-      expect(alertStub.calledOnce).to.be.true
-      expect(openInViewerSpy.calledOnceWith('https://sci-hub.ru/storage/gated.pdf')).to.be.true
+      // The window could not be opened (mock): the run stops and the page is offered again
+      expect(alertStub.calledTwice).to.be.true
+      expect(openInViewerSpy.calledTwice).to.be.true
+      expect(openInViewerSpy.alwaysCalledWith('https://sci-hub.ru/storage/gated.pdf')).to.be.true
       expect(attachmentSpy.notCalled).to.be.true
 
       openInViewerSpy.restore()
@@ -283,11 +285,69 @@ describe('Scihub test', () => {
       // captachItem has weird response
       await Zotero.Scihub.updateItems([captchaItem, regularItem1])
 
-      expect(openInViewerSpy.calledOnceWith('https://sci-hub.ru/captcha')).to.be.true
+      expect(openInViewerSpy.alwaysCalledWith('https://sci-hub.ru/captcha')).to.be.true
       expect(attachmentSpy.notCalled).to.be.true
 
       openInViewerSpy.restore()
       alertStub.restore()
+    })
+
+    it('waits for the robot check to be passed in Zotero and resumes the run', async () => {
+      const viewer = { closed: false }
+      const openInViewerStub = stub(Zotero, 'openInViewer').returns(viewer as unknown as Window)
+      const alertStub = stub(Zotero, 'alert')
+      // The user answers the question and closes the window while the plugin waits
+      const delayStub = stub(Zotero.Promise, 'delay').callsFake(async () => {
+        server.respondWith('GET', 'https://sci-hub.ru/captcha', [
+          200, { 'Content-Type': 'application/xml' },
+          '<html><body><iframe id="pdf" src="https://example.com/regular_item_1.pdf" /></body></html>',
+        ])
+        viewer.closed = true
+        return Promise.resolve()
+      })
+
+      await Zotero.Scihub.updateItems([captchaItem, DOIinExtraItem])
+
+      expect(alertStub.calledOnce).to.be.true
+      expect(openInViewerStub.calledOnceWith('https://sci-hub.ru/captcha')).to.be.true
+      expect(attachmentSpy.callCount).to.equal(2)
+      expect(attachmentSpy.firstCall.args[0].title).to.equal('captchaItemTitle')
+      expect(attachmentSpy.secondCall.args[0].title).to.equal('DOIinExtraItemTitle')
+
+      openInViewerStub.restore()
+      alertStub.restore()
+      delayStub.restore()
+    })
+
+    it('stops the run when Sci-Hub still asks after the window is closed', async () => {
+      const openInViewerStub = stub(Zotero, 'openInViewer').returns({ closed: true } as unknown as Window)
+      const alertStub = stub(Zotero, 'alert')
+
+      await Zotero.Scihub.updateItems([captchaItem, regularItem1])
+
+      expect(alertStub.calledTwice).to.be.true
+      expect(openInViewerStub.calledTwice).to.be.true
+      expect(attachmentSpy.notCalled).to.be.true
+
+      openInViewerStub.restore()
+      alertStub.restore()
+    })
+
+    it('stops the run when the robot check is not passed within 10 minutes', async () => {
+      const openInViewerStub = stub(Zotero, 'openInViewer').returns({ closed: false } as unknown as Window)
+      const alertStub = stub(Zotero, 'alert')
+      const delaySpy = spy(Zotero.Promise, 'delay')
+
+      await Zotero.Scihub.updateItems([captchaItem, regularItem1])
+
+      // 10 minutes of 500 ms polls
+      expect(delaySpy.callCount).to.equal(1200)
+      expect(alertStub.calledTwice).to.be.true
+      expect(attachmentSpy.notCalled).to.be.true
+
+      openInViewerStub.restore()
+      alertStub.restore()
+      delaySpy.restore()
     })
   })
 })
