@@ -52,6 +52,15 @@ export abstract class ZoteroUtil {
     return Zotero.File.getValidFileName(/\.pdf$/i.test(fileName) ? fileName : `${fileName}.pdf`)
   }
 
+  // Reading a closed window may throw instead of reporting it closed (dead wrapper)
+  public static isWindowClosed(win: Window): boolean {
+    try {
+      return win.closed
+    } catch {
+      return true
+    }
+  }
+
   // eslint-disable-next-line @typescript-eslint/no-magic-numbers
   public static showPopup(title: string, body: string, isError = false, timeout = 5): void {
     // Shows user-friendly Zotero popup

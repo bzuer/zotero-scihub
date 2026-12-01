@@ -39,6 +39,17 @@ interface ZoteroLocalFile {
   remove: (recursive: boolean) => void
 }
 
+// The <browser> of a Zotero.openInViewer() window (subset)
+interface ViewerBrowser extends Element {
+  currentURI?: { spec: string }
+  browsingContext?: {
+    currentWindowGlobal?: {
+      // Zotero's PageData actor (Zotero 7+) answers 'documentHTML' with the serialized page
+      getActor: (name: string) => { sendQuery: (message: string, data?: Record<string, any>) => Promise<unknown> }
+    } | null
+  } | null
+}
+
 interface ProgressWindow {
   changeHeadline: (headline: string, icon?: string, postText?: string) => void
   addDescription: (body: string) => void
@@ -134,4 +145,4 @@ interface IZotero {
   }
 }
 
-export { ZoteroItem, ZoteroObserver, IZotero, IZoteroPane, ProgressWindow, ZoteroLocalFile }
+export { ZoteroItem, ZoteroObserver, IZotero, IZoteroPane, ProgressWindow, ZoteroLocalFile, ViewerBrowser }

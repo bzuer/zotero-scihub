@@ -292,7 +292,7 @@ describe('Scihub test', () => {
       alertStub.restore()
     })
 
-    it('waits for the robot check to be passed in Zotero and resumes the run', async () => {
+    it('resumes the run when the user closes the robot check window', async () => {
       const viewer = { closed: false }
       const openInViewerStub = stub(Zotero, 'openInViewer').returns(viewer as unknown as Window)
       const alertStub = stub(Zotero, 'alert')
@@ -333,21 +333,106 @@ describe('Scihub test', () => {
       alertStub.restore()
     })
 
-    it('stops the run when the robot check is not passed within 10 minutes', async () => {
+    it('stops the run when the robot check is not answered within 5 minutes', async () => {
       const openInViewerStub = stub(Zotero, 'openInViewer').returns({ closed: false } as unknown as Window)
       const alertStub = stub(Zotero, 'alert')
       const delaySpy = spy(Zotero.Promise, 'delay')
 
       await Zotero.Scihub.updateItems([captchaItem, regularItem1])
 
-      // 10 minutes of 500 ms polls
-      expect(delaySpy.callCount).to.equal(1200)
+      // 5 minutes of 500 ms polls
+      expect(delaySpy.callCount).to.equal(600)
       expect(alertStub.calledTwice).to.be.true
       expect(attachmentSpy.notCalled).to.be.true
 
       openInViewerStub.restore()
       alertStub.restore()
       delaySpy.restore()
+    })
+
+    it('closes the robot check window by itself once the check is answered and resumes the run', async () => {
+      const robotPage = '<html><body><div class="question"><div class="ask">Вы робот?</div>' +
+        '<div class="answer" style="display: none">Нет</div></div><altcha-widget></altcha-widget></body></html>'
+      const articlePage = '<html><body><object type="application/pdf" data="/storage/paper.pdf"></object>' +
+        '<altcha-widget></altcha-widget></body></html>'
+      // What Zotero's PageData actor returns for the page in the window, poll after poll
+      const pages = [robotPage, robotPage, articlePage]
+      const sendQuery = async (_message: string) => {
+        const page = pages.shift() ?? articlePage
+        if (page === articlePage) {
+          // The user answered: Sci-Hub now serves the article
+          server.respondWith('GET', 'https://sci-hub.ru/captcha', [
+            200, { 'Content-Type': 'application/xml' },
+            '<html><body><iframe id="pdf" src="https://example.com/regular_item_1.pdf" /></body></html>',
+          ])
+        }
+        return Promise.resolve(page)
+      }
+      const browser = {
+        currentURI: { spec: 'https://sci-hub.ru/captcha' },
+        browsingContext: { currentWindowGlobal: { getActor: (_name: string) => ({ sendQuery }) } },
+      }
+      const viewer = { closed: false, close: spy(), document: { querySelector: (_selector: string) => browser } }
+      const openInViewerStub = stub(Zotero, 'openInViewer').returns(viewer as unknown as Window)
+      const alertStub = stub(Zotero, 'alert')
+
+      await Zotero.Scihub.updateItems([captchaItem, DOIinExtraItem])
+
+      expect(viewer.close.calledOnce).to.be.true
+      expect(alertStub.calledOnce).to.be.true
+      expect(attachmentSpy.callCount).to.equal(2)
+      expect(attachmentSpy.firstCall.args[0].title).to.equal('captchaItemTitle')
+
+      openInViewerStub.restore()
+      alertStub.restore()
+    })
+
+    it('stops at once, without waiting, when Sci-Hub answers an unexpected HTTP status', async () => {
+      server.respondWith('GET', 'https://sci-hub.ru/10.1119/1.2805241', [
+        503, { 'Content-Type': 'text/html' }, '<html><body>Service unavailable</body></html>'])
+      const openInViewerSpy = spy(Zotero, 'openInViewer')
+      const alertStub = stub(Zotero, 'alert')
+      const delaySpy = spy(Zotero.Promise, 'delay')
+
+      await Zotero.Scihub.updateItems([regularItem2, regularItem1])
+
+      expect(alertStub.calledOnce).to.be.true
+      expect(openInViewerSpy.calledOnceWith('https://sci-hub.ru/10.1119/1.2805241')).to.be.true
+      expect(delaySpy.notCalled).to.be.true
+      expect(attachmentSpy.notCalled).to.be.true
+
+      openInViewerSpy.restore()
+      alertStub.restore()
+      delaySpy.restore()
+    })
+
+    it('tells a run started during a robot check what it waits for and shows the window again', async () => {
+      const viewer = { closed: false, focus: spy() }
+      const openInViewerStub = stub(Zotero, 'openInViewer').returns(viewer as unknown as Window)
+      const alertStub = stub(Zotero, 'alert')
+      let second: Promise<void> | undefined
+      const delayStub = stub(Zotero.Promise, 'delay').callsFake(async () => {
+        // The user starts another run while the first one waits, then closes the window
+        if (second) {
+          viewer.closed = true
+        } else {
+          second = Zotero.Scihub.updateItems([DOIinExtraItem])
+        }
+        return Promise.resolve()
+      })
+
+      await Zotero.Scihub.updateItems([captchaItem])
+      await second
+
+      expect(progressWindowSpy.calledWith('Sci-Hub: Waiting for the robot check')).to.be.true
+      expect(viewer.focus.calledOnce).to.be.true
+      // The first run stops (still refused after the window closed), then the second one runs
+      expect(attachmentSpy.calledOnce).to.be.true
+      expect(attachmentSpy.firstCall.args[0].title).to.equal('DOIinExtraItemTitle')
+
+      openInViewerStub.restore()
+      alertStub.restore()
+      delayStub.restore()
     })
   })
 })

@@ -1,4 +1,4 @@
-import type { ZoteroItem, IZotero, ZoteroObserver } from '../typings/zotero'
+import type { ZoteroItem, IZotero, ZoteroObserver, ViewerBrowser } from '../typings/zotero'
 import { ItemPane } from './itemPane'
 import { PdfUtil } from './pdfUtil'
 import { ToolsPane } from './toolsPane'
@@ -16,9 +16,11 @@ enum HttpCodes {
 
 // Zotero.HTTP.request times out after 30 s by default, short for a large PDF
 const PDF_DOWNLOAD_TIMEOUT_MS = 120000
-// How long the user has to pass Sci-Hub's robot check before the run stops
-const CHECK_TIMEOUT_MS = 600000
+// How long the user has to answer Sci-Hub's robot check before the run stops
+const CHECK_TIMEOUT_MS = 300000
 const CHECK_POLL_MS = 500
+// Longest wait for the robot check window to hand over its page (it may be loading)
+const CHECK_QUERY_TIMEOUT_MS = 2000
 
 interface PdfDownload {
   url: URL
@@ -44,7 +46,8 @@ class NetworkError extends Error {
 // Sci-Hub refuses to answer (robot check, DDoS protection, rate limit...): the user
 // has to open the page in Zotero to see, and pass, whatever it asks
 class BlockedError extends Error {
-  constructor(message: string, public readonly url: string) {
+  // robotCheck: the page asks whether the user is a robot, which can be answered in Zotero
+  constructor(message: string, public readonly url: string, public readonly robotCheck: boolean) {
     super(message)
     this.name = 'BlockedError'
     Object.setPrototypeOf(this, BlockedError.prototype)
@@ -80,6 +83,8 @@ class Scihub {
   // while a run is in progress) would multiply the request rate and all stop on the robot check
   private runQueue: Promise<void> = Promise.resolve()
   private pendingRuns = 0
+  // The window in which the current run waits for the robot check to be answered
+  private checkWindow: Window | null = null
   public ItemPane: ItemPane
   public ToolsPane: ToolsPane
 
@@ -183,7 +188,16 @@ class Scihub {
   }
 
   public async updateItems(items: ZoteroItem[]): Promise<void> {
-    if (this.pendingRuns > 0) {
+    if (this.checkWindow) {
+      // The current run waits for the robot check: say so and bring its window back to the front
+      ZoteroUtil.showPopup('Waiting for the robot check',
+        `Answer it in the Sci-Hub window: ${items.length} item(s) will be processed afterwards`)
+      try {
+        this.checkWindow.focus()
+      } catch {
+        // Closed meanwhile: the run is about to resume
+      }
+    } else if (this.pendingRuns > 0) {
       ZoteroUtil.showPopup('Queued', `${items.length} item(s) will be processed after the current run`)
     }
     this.pendingRuns++
@@ -235,13 +249,15 @@ class Scihub {
           (e.g. https://sci-hub.box/) or another network.`)
         return false
       } else if (error instanceof BlockedError) {
-        // The other items would be refused too: let the user pass the check, then retry this item.
-        // A second refusal right after the check means it was not passed: stop
-        if (!afterCheck && await this.waitForCheck(error, title)) return this.processItem(doi, item, true)
+        // The other items would be refused too. A robot check can be answered in Zotero: wait for it,
+        // then retry this item. A refusal right after the check means it was not passed: stop
+        if (error.robotCheck && !afterCheck && await this.waitForCheck(error, title)) {
+          return this.processItem(doi, item, true)
+        }
         Zotero.alert(Zotero.getMainWindow(), 'Sci-Hub',
           `${error.message} while fetching "${title}".\n\
-          The run stops: answer the question in the Sci-Hub window,\n\
-          close it and run "Update Scihub PDF" again.`)
+          The run stops and the Sci-Hub page opens in Zotero: if it asks whether\n\
+          you are a robot, answer it there, then run "Update Scihub PDF" again.`)
         Zotero.openInViewer(error.url)
         return false
       } else {
@@ -255,24 +271,56 @@ class Scihub {
 
   // Opens the page in Zotero's own browser window, which shares Zotero's cookie jar: once the
   // check is passed there, the next Zotero.HTTP.request goes through (an external browser keeps
-  // the cookie for itself). Resolves true when the user closes the window, false on timeout
+  // the cookie for itself). Resolves true once the page no longer shows the check (the window
+  // is then closed) or the user closes the window, false when the check is not answered in time
   private async waitForCheck(error: BlockedError, title: string): Promise<boolean> {
     Zotero.alert(Zotero.getMainWindow(), 'Sci-Hub',
       `${error.message} while fetching "${title}".\n\
-      The Sci-Hub page will open in Zotero: answer the question there ("No"),\n\
-      wait for the article page to appear and close the window. The run then resumes.`)
+      The Sci-Hub page will open in Zotero: answer the question there ("No").\n\
+      The window closes by itself once the check is passed, and the run resumes.`)
     const viewer = Zotero.openInViewer(error.url)
     if (!viewer) return false
-    // Zotero.openInViewer() offers no close event: poll the window
-    for (let waited = 0; !viewer.closed; waited += CHECK_POLL_MS) {
-      if (waited >= CHECK_TIMEOUT_MS) {
-        Zotero.debug(`scihub: robot check at "${error.url}" not passed within ${CHECK_TIMEOUT_MS} ms`)
-        return false
+    this.checkWindow = viewer
+    try {
+      // Zotero.openInViewer() offers no event for either outcome: poll the window
+      for (let waited = 0; waited < CHECK_TIMEOUT_MS; waited += CHECK_POLL_MS) {
+        if (ZoteroUtil.isWindowClosed(viewer)) {
+          Zotero.debug(`scihub: robot check window closed, retrying "${title}"`)
+          return true
+        }
+        if (await this.windowShowsCheck(viewer) === false) {
+          Zotero.debug(`scihub: robot check passed, retrying "${title}"`)
+          viewer.close()
+          return true
+        }
+        await Zotero.Promise.delay(CHECK_POLL_MS)
       }
-      await Zotero.Promise.delay(CHECK_POLL_MS)
+      Zotero.debug(`scihub: robot check at "${error.url}" not answered within ${CHECK_TIMEOUT_MS} ms`)
+      return false
+    } finally {
+      this.checkWindow = null
     }
-    Zotero.debug(`scihub: robot check window closed, retrying "${title}"`)
-    return true
+  }
+
+  // Whether the page in a Zotero.openInViewer() window is Sci-Hub's robot check, read through
+  // Zotero's PageData actor. Null when it cannot be told: page not loaded yet or reloading,
+  // window closed, Zotero without that actor (the user then closes the window instead)
+  private async windowShowsCheck(viewer: Window): Promise<boolean | null> {
+    try {
+      const browser = viewer.document.querySelector<ViewerBrowser>('browser')
+      if (!browser || !/^https?:/.test(browser.currentURI?.spec ?? '')) return null
+      const actor = browser.browsingContext?.currentWindowGlobal?.getActor('PageData')
+      if (!actor) return null
+      const html = await Promise.race([
+        actor.sendQuery('documentHTML'),
+        Zotero.Promise.delay(CHECK_QUERY_TIMEOUT_MS).then(() => null),
+      ])
+      if (typeof html !== 'string') return null
+      return this.isCaptchaPage(new DOMParser().parseFromString(html, 'text/html').body)
+    } catch (error) {
+      Zotero.debug(`scihub: cannot read the robot check window: ${error}`)
+      return null
+    }
   }
 
   private async updateItem(doi: string, item: ZoteroItem) {
@@ -350,7 +398,7 @@ class Scihub {
       return pdfUrl
     } else if (xhr.status === HttpCodes.DONE && this.isCaptchaPage(body)) {
       Zotero.debug(`scihub: captcha requested at "${scihubUrl}"`)
-      throw new BlockedError('Sci-Hub asks to verify that you are not a robot', scihubUrl.href)
+      throw new BlockedError('Sci-Hub asks to verify that you are not a robot', scihubUrl.href, true)
     } else if (xhr.status === HttpCodes.NOT_FOUND || xhr.status === HttpCodes.DONE) {
       // Any other 200 page (empty page, "not in the database", "try Sci-Net"...) means no PDF here
       if (!this.isPdfNotAvailable(body)) {
@@ -361,7 +409,7 @@ class Scihub {
       throw new PdfNotFoundError(`Pdf is not available: ${scihubUrl}`)
     } else {
       Zotero.debug(`scihub: failed to fetch PDF from "${scihubUrl}"`)
-      throw new BlockedError(`Sci-Hub answered ${xhr.status} ${xhr.statusText}`, scihubUrl.href)
+      throw new BlockedError(`Sci-Hub answered ${xhr.status} ${xhr.statusText}`, scihubUrl.href, false)
     }
   }
 
@@ -394,7 +442,7 @@ class Scihub {
     const body = new DOMParser().parseFromString(html, 'text/html').body
     if (this.isCaptchaPage(body)) {
       Zotero.debug(`scihub: captcha requested at "${url}"`)
-      throw new BlockedError('Sci-Hub asks to verify that you are not a robot', url.href)
+      throw new BlockedError('Sci-Hub asks to verify that you are not a robot', url.href, true)
     }
     const excerpt = 200
     Zotero.debug(`scihub: "${url}" is not a PDF: ${body?.textContent?.trim().slice(0, excerpt)}`)
