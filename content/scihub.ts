@@ -290,7 +290,7 @@ class Scihub {
       try {
         download = await this.downloadPdf(await this.fetchScinetPdfUrl(scinetUrl))
       } catch (scinetError) {
-        // Last resort: let Zotero look for an open-access copy (Unpaywall, OpenAlex, publisher page),
+        // Last resort: let Zotero look for an open-access copy (Unpaywall data),
         // which is what Sci-Hub itself suggests for recent papers
         if (await this.attachOpenAccessPdf(item)) return
         // Report an unreachable Sci-Hub rather than a missing PDF it could not even look for
@@ -309,7 +309,10 @@ class Scihub {
   private async attachOpenAccessPdf(item: ZoteroItem): Promise<boolean> {
     Zotero.debug(`scihub: looking for an open-access copy of "${item.getField('title')}"`)
     try {
-      return !!(await Zotero.Attachments.addAvailableFile(item))
+      // Only the open-access search: Zotero's other methods load the DOI and URL pages, which
+      // without institutional access answer 403 or time out (3 x 30 s per page), and run the
+      // user's custom resolvers, typically a Sci-Hub mirror this plugin already covers
+      return !!(await Zotero.Attachments.addAvailableFile(item, { methods: ['oa'] }))
     } catch (error) {
       Zotero.debug(`scihub: open-access lookup failed: ${error}`)
       return false

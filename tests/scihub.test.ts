@@ -271,7 +271,7 @@ describe('Scihub test', () => {
       // regularItem2 is on neither site
       await Zotero.Scihub.updateItems([regularItem2])
 
-      expect(openAccessStub.calledOnceWith(regularItem2)).to.be.true
+      expect(openAccessStub.calledOnceWith(regularItem2, { methods: ['oa'] })).to.be.true
       expect(attachmentSpy.notCalled).to.be.true
       expect(progressWindowSpy.calledWith('Error')).to.be.false
 
