@@ -124,6 +124,45 @@ describe('Scihub test', () => {
       expect(attachmentSpy.thirdCall.args[0].title).to.equal('DOIinUrlItemTitle')
     })
 
+    it('runs one batch at a time', async () => {
+      const requestSpy = spy(Zotero.HTTP, 'request')
+
+      await Promise.all([
+        Zotero.Scihub.updateItems([regularItem1, DOIinExtraItem]),
+        Zotero.Scihub.updateItems([DOIinUrlItem]),
+      ])
+
+      expect(requestSpy.getCalls().map(call => String(call.args[1]))).to.deep.equal([
+        'https://sci-hub.ru/10.1037/a0023781', 'https://example.com/regular_item_1.pdf',
+        'https://sci-hub.ru/10.1029/2018JA025877', 'https://example.com/doi_in_extra_item.pdf?param=val#tag',
+        'https://sci-hub.ru/10.1080/00224490902775827', 'https://example.com/doi_in_url_item.pdf',
+      ])
+      expect(progressWindowSpy.calledWith('Sci-Hub: Queued')).to.be.true
+
+      requestSpy.restore()
+    })
+
+    it('starts the next batch when the previous one fails', async () => {
+      const itemsStub = stub(Zotero.Items, 'get').callThrough()
+      itemsStub.onFirstCall().throws(new Error('database is locked'))
+
+      const first = Zotero.Scihub.updateItems([regularItem1])
+      const second = Zotero.Scihub.updateItems([DOIinExtraItem])
+      let error: Error | undefined
+      try {
+        await first
+      } catch (err) {
+        error = err as Error
+      }
+      await second
+
+      expect(error?.message).to.equal('database is locked')
+      expect(attachmentSpy.calledOnce).to.be.true
+      expect(attachmentSpy.firstCall.args[0].title).to.equal('DOIinExtraItemTitle')
+
+      itemsStub.restore()
+    })
+
     it('stores a PDF served with a newline before its header from the header on', async () => {
       const writeSpy = spy(Zotero.File, 'putContentsAsync')
 

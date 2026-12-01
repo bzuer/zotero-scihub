@@ -73,6 +73,10 @@ class Scihub {
   private initialized = false
   private pluginId = ''
   private rootURI = ''
+  // Runs process one at a time: concurrent runs (several menu commands, or items added
+  // while a run is in progress) would multiply the request rate and all stop on the robot check
+  private runQueue: Promise<void> = Promise.resolve()
+  private pendingRuns = 0
   public ItemPane: ItemPane
   public ToolsPane: ToolsPane
 
@@ -176,6 +180,18 @@ class Scihub {
   }
 
   public async updateItems(items: ZoteroItem[]): Promise<void> {
+    if (this.pendingRuns > 0) {
+      ZoteroUtil.showPopup('Queued', `${items.length} item(s) will be processed after the current run`)
+    }
+    this.pendingRuns++
+    const run = this.runQueue.then(() => this.processItems(items))
+    // A failed run must not block the next ones
+    const done = () => { this.pendingRuns-- }
+    this.runQueue = run.then(done, done)
+    return run
+  }
+
+  private async processItems(items: ZoteroItem[]): Promise<void> {
     // WARN: Sequentially go through items, parallel will fail due to rate-limiting
     // Cycle needs to be broken if scihub asks for Captcha,
     // then user have to be redirected to the page to fill it in.
@@ -186,7 +202,7 @@ class Scihub {
       // Skip items which are not processable
       if (!item.isRegularItem()) { continue }
 
-      // Skip items which already have a PDF attached
+      // Skip items which already have a PDF attached (possibly by a previous run)
       if (this.hasPdfAttachment(item)) {
         Zotero.debug(`scihub: "${item.getField('title')}" already has a PDF attachment`)
         continue
