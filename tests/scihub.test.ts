@@ -20,7 +20,7 @@ describe('Scihub test', () => {
     let server
 
     beforeEach(() => {
-      attachmentSpy = spy(Zotero.Attachments, 'importFromURL')
+      attachmentSpy = spy(Zotero.Attachments, 'createURLAttachmentFromTemporaryStorageDirectory')
 
       // Allows sinon to enable FakeXHR module, since xhr is not available otherwise
       globalThis.XMLHttpRequest = FakeXMLHttpRequest
@@ -46,6 +46,13 @@ describe('Scihub test', () => {
         '<html><body><div class="question"><div class="ask">Вы робот?</div><div class="answer">Нет</div></div>' +
         '<altcha-widget></altcha-widget></body></html>',
       ])
+      // PDFs linked from the pages above; Sci-Hub serves them with a newline before the header
+      server.respondWith('GET', 'https://example.com/regular_item_1.pdf', [
+        200, { 'Content-Type': 'application/pdf' }, '%PDF-1.4 regular item 1'])
+      server.respondWith('GET', 'https://example.com/doi_in_extra_item.pdf?param=val#tag', [
+        200, { 'Content-Type': 'application/pdf' }, '\n%PDF-1.4 doi in extra item'])
+      server.respondWith('GET', 'https://example.com/doi_in_url_item.pdf', [
+        200, { 'Content-Type': 'application/pdf' }, '\n%PDF-1.4 doi in url item'])
       server.respondWith('GET', 'https://sci-hub.ru/42.0/69', [
         404, { 'Content-Type': 'application/xml' },
         '<html><body>статьи по запросу не найдены</body></html>',
@@ -90,6 +97,8 @@ describe('Scihub test', () => {
         200, { 'Content-Type': 'application/xml' },
         '<html><body><div class="pdf"><iframe src="/storage/2024/paper.pdf"></iframe></div></body></html>',
       ])
+      server.respondWith('GET', 'https://sci-net.xyz/storage/2024/paper.pdf', [
+        200, { 'Content-Type': 'application/pdf' }, '%PDF-1.7 sci-net paper'])
 
       await Zotero.Scihub.updateItems([regularItem2])
 
@@ -103,16 +112,84 @@ describe('Scihub test', () => {
       expect(attachmentSpy.callCount).to.equals(3)
 
       expect(attachmentSpy.firstCall.args[0].url).to.equal('https://example.com/regular_item_1.pdf')
-      expect(attachmentSpy.firstCall.args[0].renameIfAllowedType).to.equal(true)
+      expect(attachmentSpy.firstCall.args[0].filename).to.equal('Renamed - regularItemTitle1.pdf')
       expect(attachmentSpy.firstCall.args[0].title).to.equal('regularItemTitle1')
 
       expect(attachmentSpy.secondCall.args[0].url).to.equal('https://example.com/doi_in_extra_item.pdf?param=val#tag')
-      expect(attachmentSpy.secondCall.args[0].renameIfAllowedType).to.equal(true)
+      expect(attachmentSpy.secondCall.args[0].filename).to.equal('Renamed - DOIinExtraItemTitle.pdf')
       expect(attachmentSpy.secondCall.args[0].title).to.equal('DOIinExtraItemTitle')
 
       expect(attachmentSpy.thirdCall.args[0].url).to.equal('https://example.com/doi_in_url_item.pdf')
-      expect(attachmentSpy.thirdCall.args[0].renameIfAllowedType).to.equal(true)
+      expect(attachmentSpy.thirdCall.args[0].filename).to.equal('Renamed - DOIinUrlItemTitle.pdf')
       expect(attachmentSpy.thirdCall.args[0].title).to.equal('DOIinUrlItemTitle')
+    })
+
+    it('stores a PDF served with a newline before its header from the header on', async () => {
+      const writeSpy = spy(Zotero.File, 'putContentsAsync')
+
+      await Zotero.Scihub.updateItems([DOIinUrlItem])
+
+      expect(attachmentSpy.calledOnce).to.be.true
+      expect(await (writeSpy.firstCall.args[1] as Blob).text()).to.equal('%PDF-1.4 doi in url item')
+
+      writeSpy.restore()
+    })
+
+    it('reports a PDF link that does not return a PDF and continues execution', async () => {
+      const openInViewerSpy = spy(Zotero, 'openInViewer')
+      server.respondWith('GET', 'https://sci-hub.ru/10.1119/1.2805241', [
+        200, { 'Content-Type': 'application/xml' },
+        '<html><body><iframe id="pdf" src="https://example.com/not_a_pdf.pdf" /></body></html>',
+      ])
+      server.respondWith('GET', 'https://example.com/not_a_pdf.pdf', [
+        200, { 'Content-Type': 'text/html' }, '<html><body>File not found</body></html>'])
+
+      await Zotero.Scihub.updateItems([regularItem2, regularItem1])
+
+      expect(progressWindowSpy.calledWith('Error')).to.be.true
+      expect(openInViewerSpy.notCalled).to.be.true
+      expect(attachmentSpy.calledOnce).to.be.true
+      expect(attachmentSpy.firstCall.args[0].url).to.equal('https://example.com/regular_item_1.pdf')
+
+      openInViewerSpy.restore()
+    })
+
+    it('opens the PDF link and stops execution when it answers with the robot check', async () => {
+      const openInViewerSpy = spy(Zotero, 'openInViewer')
+      const alertStub = stub(Zotero, 'alert')
+      server.respondWith('GET', 'https://sci-hub.ru/10.1119/1.2805241', [
+        200, { 'Content-Type': 'application/xml' },
+        '<html><body><iframe id="pdf" src="/storage/gated.pdf" /></body></html>',
+      ])
+      server.respondWith('GET', 'https://sci-hub.ru/storage/gated.pdf', [
+        200, { 'Content-Type': 'text/html' },
+        '<html><body><div class="question"><div class="ask">Вы робот?</div><div class="answer">Нет</div></div></body></html>',
+      ])
+
+      await Zotero.Scihub.updateItems([regularItem2, regularItem1])
+
+      expect(alertStub.calledOnce).to.be.true
+      expect(openInViewerSpy.calledOnceWith('https://sci-hub.ru/storage/gated.pdf')).to.be.true
+      expect(attachmentSpy.notCalled).to.be.true
+
+      openInViewerSpy.restore()
+      alertStub.restore()
+    })
+
+    it('reports unexpected errors without opening Sci-Hub and continues execution', async () => {
+      const openInViewerSpy = spy(Zotero, 'openInViewer')
+      attachmentSpy.restore()
+      attachmentSpy = stub(Zotero.Attachments, 'createURLAttachmentFromTemporaryStorageDirectory')
+      attachmentSpy.onFirstCall().rejects(new Error('disk full'))
+      attachmentSpy.resolves(regularItem1)
+
+      await Zotero.Scihub.updateItems([regularItem1, DOIinExtraItem])
+
+      expect(progressWindowSpy.calledWith('Error')).to.be.true
+      expect(openInViewerSpy.notCalled).to.be.true
+      expect(attachmentSpy.callCount).to.equal(2)
+
+      openInViewerSpy.restore()
     })
 
     it('unavailable item shows popup and continues execution', async () => {
@@ -137,12 +214,14 @@ describe('Scihub test', () => {
         200, { 'Content-Type': 'application/xml' },
         '<html><body><div class="pdf"><iframe src="/storage/2024/paper.pdf#view=FitH"></iframe></div></body></html>',
       ])
+      server.respondWith('GET', 'https://sci-net.xyz/storage/2024/paper.pdf#view=FitH', [
+        200, { 'Content-Type': 'application/pdf' }, '%PDF-1.7 sci-net paper'])
 
       await Zotero.Scihub.updateItems([regularItem2])
 
       expect(attachmentSpy.calledOnce).to.be.true
       expect(attachmentSpy.firstCall.args[0].url).to.equal('https://sci-net.xyz/storage/2024/paper.pdf#view=FitH')
-      expect(attachmentSpy.firstCall.args[0].renameIfAllowedType).to.equal(true)
+      expect(attachmentSpy.firstCall.args[0].filename).to.equal('Renamed - regularItemTitle2.pdf')
     })
 
     it('attaches an open-access copy when neither Sci-Hub nor Sci-Net have the PDF', async () => {
@@ -165,7 +244,7 @@ describe('Scihub test', () => {
       // captachItem has weird response
       await Zotero.Scihub.updateItems([captchaItem, regularItem1])
 
-      expect(openInViewerSpy.calledOnce).to.be.true
+      expect(openInViewerSpy.calledOnceWith('https://sci-hub.ru/captcha')).to.be.true
       expect(attachmentSpy.notCalled).to.be.true
 
       openInViewerSpy.restore()

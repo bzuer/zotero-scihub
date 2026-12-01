@@ -1,5 +1,6 @@
 import type { ZoteroItem, IZotero, ZoteroObserver } from '../typings/zotero'
 import { ItemPane } from './itemPane'
+import { PdfUtil } from './pdfUtil'
 import { ToolsPane } from './toolsPane'
 import { UrlUtil } from './urlUtil'
 import { ZoteroUtil } from './zoteroUtil'
@@ -11,6 +12,14 @@ enum HttpCodes {
   NO_RESPONSE = 0,
   DONE = 200,
   NOT_FOUND = 404,
+}
+
+// Zotero.HTTP.request times out after 30 s by default, short for a large PDF
+const PDF_DOWNLOAD_TIMEOUT_MS = 120000
+
+interface PdfDownload {
+  url: URL
+  pdf: Uint8Array
 }
 
 class PdfNotFoundError extends Error {
@@ -26,6 +35,16 @@ class NetworkError extends Error {
     super(`Cannot reach ${host}`)
     this.name = 'NetworkError'
     Object.setPrototypeOf(this, NetworkError.prototype)
+  }
+}
+
+// Sci-Hub refuses to answer (robot check, DDoS protection, rate limit...): the user
+// has to open the page in Zotero to see, and pass, whatever it asks
+class BlockedError extends Error {
+  constructor(message: string, public readonly url: string) {
+    super(message)
+    this.name = 'BlockedError'
+    Object.setPrototypeOf(this, BlockedError.prototype)
   }
 }
 
@@ -195,16 +214,19 @@ class Scihub {
             Your network may block it (DNS): try another Sci-Hub mirror in the plugin preferences\n\
             (e.g. https://sci-hub.box/) or another network.`)
           break
-        } else {
-          // Break if Captcha is reached, alert user and open the page in Zotero
-          const scihubUrl = new URL(doi, this.getBaseScihubUrl())
+        } else if (error instanceof BlockedError) {
+          // The other items would be refused too: stop, alert user and open the page in Zotero
           Zotero.alert(Zotero.getMainWindow(), 'Sci-Hub',
-            `Captcha is required or PDF is not ready yet for "${item.getField('title')}".\n\
-            The Sci-Hub page will open in Zotero: solve the captcha there,\n\
-            then restart the fetching process manually.\n\
-            Error message: ${error}`)
-          Zotero.openInViewer(scihubUrl.href)
+            `${error.message} while fetching "${item.getField('title')}".\n\
+            The Sci-Hub page will open in Zotero: if it asks whether you are a robot,\n\
+            answer it there, close the window and run "Update Scihub PDF" again.`)
+          Zotero.openInViewer(error.url)
           break
+        } else {
+          // Unexpected failure (file system, database...): report it and go on with the other items
+          Zotero.logError(error instanceof Error ? error : String(error))
+          ZoteroUtil.showPopup('Download failed', `${error}\n"${item.getField('title')}"`, true)
+          continue
         }
       }
     }
@@ -213,17 +235,17 @@ class Scihub {
   private async updateItem(doi: string, item: ZoteroItem) {
     ZoteroUtil.showPopup('Fetching PDF', item.getField('title'))
 
-    let pdfUrl: string
+    let download: PdfDownload
     try {
-      pdfUrl = await this.fetchScihubPdfUrl(new URL(doi, this.getBaseScihubUrl()))
+      download = await this.downloadPdf(await this.fetchScihubPdfUrl(new URL(doi, this.getBaseScihubUrl())))
     } catch (scihubError) {
-      // Captcha and other unexpected errors are handled by the caller
+      // Robot checks and other unexpected errors are handled by the caller
       if (!(scihubError instanceof PdfNotFoundError) && !(scihubError instanceof NetworkError)) throw scihubError
       // Fall back to Sci-Net for papers Sci-Hub does not have (or cannot serve right now)
       const scinetUrl = new URL(doi, this.getBaseScinetUrl())
       Zotero.debug(`scihub: ${scihubError.message}, trying "${scinetUrl}"`)
       try {
-        pdfUrl = await this.fetchScinetPdfUrl(scinetUrl)
+        download = await this.downloadPdf(await this.fetchScinetPdfUrl(scinetUrl))
       } catch (scinetError) {
         // Last resort: let Zotero look for an open-access copy (Unpaywall, OpenAlex, publisher page),
         // which is what Sci-Hub itself suggests for recent papers
@@ -238,7 +260,7 @@ class Scihub {
       }
     }
 
-    await ZoteroUtil.attachRemotePDFToItem(UrlUtil.urlToHttps(pdfUrl), item)
+    await ZoteroUtil.attachPdfToItem(download.pdf, download.url, item)
   }
 
   private async attachOpenAccessPdf(item: ZoteroItem): Promise<boolean> {
@@ -251,15 +273,16 @@ class Scihub {
     }
   }
 
-  private async fetchPage(url: URL): Promise<XMLHttpRequest> {
+  private async request(url: URL, responseType: XMLHttpRequestResponseType, timeout?: number): Promise<XMLHttpRequest> {
     const xhr = await Zotero.HTTP.request('GET', url.href, {
-      responseType: 'document',
+      responseType,
       // sci-hub.ru serves its pages with a 10-year max-age: without this a retry
       // after solving the captcha would get the cached captcha page again
       noCache: true,
       // a 404 is Sci-Hub's "no such paper" answer, not a transport error
       successCodes: false,
       headers: { 'User-Agent': Scihub.USER_AGENT },
+      timeout,
     })
     if (xhr.status === HttpCodes.NO_RESPONSE) {
       // The Gecko error code (e.g. NS_ERROR_UNKNOWN_HOST) tells DNS, TLS and connection problems apart
@@ -272,7 +295,7 @@ class Scihub {
   }
 
   private async fetchScihubPdfUrl(scihubUrl: URL): Promise<string> {
-    const xhr = await this.fetchPage(scihubUrl)
+    const xhr = await this.request(scihubUrl, 'document')
     // Mirrors such as sci-hub.box redirect to a regional domain: resolve links against the final URL
     const pdfUrl = this.extractScihubPdfUrl(xhr.responseXML, xhr.responseURL || scihubUrl.href)
     const body = xhr.responseXML?.querySelector('body')
@@ -281,7 +304,7 @@ class Scihub {
       return pdfUrl
     } else if (xhr.status === HttpCodes.DONE && this.isCaptchaPage(body)) {
       Zotero.debug(`scihub: captcha requested at "${scihubUrl}"`)
-      throw new Error('Sci-Hub asks to verify that you are not a robot')
+      throw new BlockedError('Sci-Hub asks to verify that you are not a robot', scihubUrl.href)
     } else if (xhr.status === HttpCodes.NOT_FOUND || xhr.status === HttpCodes.DONE) {
       // Any other 200 page (empty page, "not in the database", "try Sci-Net"...) means no PDF here
       if (!this.isPdfNotAvailable(body)) {
@@ -292,12 +315,12 @@ class Scihub {
       throw new PdfNotFoundError(`Pdf is not available: ${scihubUrl}`)
     } else {
       Zotero.debug(`scihub: failed to fetch PDF from "${scihubUrl}"`)
-      throw new Error(`${xhr.status} ${xhr.statusText}`)
+      throw new BlockedError(`Sci-Hub answered ${xhr.status} ${xhr.statusText}`, scihubUrl.href)
     }
   }
 
   private async fetchScinetPdfUrl(scinetUrl: URL): Promise<string> {
-    const xhr = await this.fetchPage(scinetUrl)
+    const xhr = await this.request(scinetUrl, 'document')
     // Sci-Net shows the paper in an iframe; unknown DOIs are redirected to the home page
     const rawUrl = xhr.responseXML?.querySelector('iframe[src*=".pdf"]')?.getAttribute('src')
     if (xhr.status === HttpCodes.DONE && rawUrl) {
@@ -305,6 +328,31 @@ class Scihub {
     }
     Zotero.debug(`scihub: PDF is not available on Sci-Net "${scinetUrl}"`)
     throw new PdfNotFoundError(`Pdf is not available: ${scinetUrl}`)
+  }
+
+  private async downloadPdf(rawUrl: string): Promise<PdfDownload> {
+    const url = UrlUtil.urlToHttps(rawUrl)
+    const xhr = await this.request(url, 'arraybuffer', PDF_DOWNLOAD_TIMEOUT_MS)
+    if (xhr.status !== HttpCodes.DONE) {
+      Zotero.debug(`scihub: PDF download from "${url}" failed: ${xhr.status} ${xhr.statusText}`)
+      throw new PdfNotFoundError(`Pdf download failed (${xhr.status}): ${url}`)
+    }
+
+    const data = new Uint8Array((xhr.response as ArrayBuffer | null) ?? new ArrayBuffer(0))
+    const pdf = PdfUtil.trimToHeader(data)
+    if (pdf) return { url, pdf }
+
+    // An HTML page in place of the PDF, possibly Sci-Hub's robot check
+    const htmlSample = 1048576
+    const html = new TextDecoder().decode(data.subarray(0, htmlSample))
+    const body = new DOMParser().parseFromString(html, 'text/html').body
+    if (this.isCaptchaPage(body)) {
+      Zotero.debug(`scihub: captcha requested at "${url}"`)
+      throw new BlockedError('Sci-Hub asks to verify that you are not a robot', url.href)
+    }
+    const excerpt = 200
+    Zotero.debug(`scihub: "${url}" is not a PDF: ${body?.textContent?.trim().slice(0, excerpt)}`)
+    throw new PdfNotFoundError(`Not a PDF: ${url}`)
   }
 
   private extractScihubPdfUrl(doc: Document | null | undefined, baseUrl: string): string | null {
@@ -320,7 +368,7 @@ class Scihub {
     return new URL(rawUrl, baseUrl).href
   }
 
-  private isCaptchaPage(body: HTMLBodyElement | null | undefined): boolean {
+  private isCaptchaPage(body: HTMLElement | null | undefined): boolean {
     // sci-hub.ru serves an ALTCHA "are you a robot?" page (a "question" with a
     // single "answer" button) before giving the PDF. The article page also embeds
     // an altcha-widget (in its "report a problem" form), so the widget alone is not a sign
