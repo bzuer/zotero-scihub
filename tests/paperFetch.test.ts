@@ -2,7 +2,7 @@
 /* eslint-disable @typescript-eslint/no-magic-numbers */
 
 import { expect } from 'chai'
-import { spy, stub, FakeXMLHttpRequest, fakeServer } from 'sinon'
+import { spy, stub, match, FakeXMLHttpRequest, fakeServer } from 'sinon'
 // DOMParser is requited to support sinon fake xhr document parser
 import { JSDOM } from 'jsdom'
 globalThis.DOMParser = new JSDOM().window.DOMParser
@@ -249,6 +249,39 @@ describe('PaperFetch test', () => {
       openInViewerSpy.restore()
     })
 
+    it('tries the other sources when Sci-Hub does not answer in time, and stops if they do not have the PDF', async () => {
+      const alertStub = stub(Zotero, 'alert')
+      const openAccessStub = stub(Zotero.Attachments, 'addAvailableFile').resolves(false)
+      openAccessStub.onFirstCall().resolves(regularItem1)
+      const requestStub = stub(Zotero.HTTP, 'request').callThrough()
+      requestStub.withArgs('GET', match('https://sci-hub.ru/')).rejects(new Error('Request timed out after 30000 ms'))
+
+      await Zotero.PaperFetch.updateItems([regularItem1, regularItem2, DOIinExtraItem])
+
+      expect(openAccessStub.calledTwice).to.be.true
+      expect(alertStub.calledOnce).to.be.true
+      expect(alertStub.firstCall.args[2]).to.contain('Cannot reach sci-hub.ru')
+
+      requestStub.restore()
+      openAccessStub.restore()
+      alertStub.restore()
+    })
+
+    it('stops when Sci-Hub limits the requests for PDFs, but not when it lacks one of them', async () => {
+      const alertStub = stub(Zotero, 'alert')
+      server.respondWith('GET', 'https://example.com/regular_item_1.pdf', [403, {}, 'Forbidden'])
+      server.respondWith('GET', 'https://example.com/doi_in_extra_item.pdf?param=val#tag', [429, {}, 'Too many requests'])
+
+      await Zotero.PaperFetch.updateItems([regularItem1, DOIinExtraItem, DOIinUrlItem])
+
+      expect(progressWindowSpy.calledWith('Error')).to.be.true
+      expect(alertStub.calledOnce).to.be.true
+      expect(alertStub.firstCall.args[2]).to.contain('Sci-Hub answered 429')
+      expect(attachmentSpy.notCalled).to.be.true
+
+      alertStub.restore()
+    })
+
     it('opens the PDF link and stops execution when it answers with the robot check', async () => {
       const openInViewerSpy = spy(Zotero, 'openInViewer')
       const alertStub = stub(Zotero, 'alert')
@@ -257,7 +290,7 @@ describe('PaperFetch test', () => {
         '<html><body><iframe id="pdf" src="/storage/gated.pdf" /></body></html>',
       ])
       server.respondWith('GET', 'https://sci-hub.ru/storage/gated.pdf', [
-        200, { 'Content-Type': 'text/html' },
+        403, { 'Content-Type': 'text/html' },
         '<html><body><div class="question"><div class="ask">Вы робот?</div><div class="answer">Нет</div></div></body></html>',
       ])
 

@@ -13,6 +13,8 @@ enum HttpCodes {
   NO_RESPONSE = 0,
   DONE = 200,
   NOT_FOUND = 404,
+  TOO_MANY_REQUESTS = 429,
+  UNAVAILABLE = 503,
 }
 
 // Zotero.HTTP.request times out after 30 s by default, short for a large PDF
@@ -427,15 +429,15 @@ class PaperFetch {
   }
 
   // Downloads the PDF from an address the item indicates, which is either the PDF itself or a
-  // page linking to it. Every failure is a PdfNotFoundError: a publisher's site which does not
-  // answer, or refuses to, says nothing about the other items
+  // page linking to it. A publisher's site which does not answer, or refuses to, is reported as
+  // a PdfNotFoundError, since it says nothing about the other items
   private async downloadFromSource(sourceUrl: URL, title: string, checkedHosts = new Set<string>()): Promise<PdfDownload> {
     try {
       return await this.fetchSourcePdf(sourceUrl)
     } catch (error) {
       Zotero.debug(`paper-fetch: no PDF from "${sourceUrl}": ${error}`)
-      if (error instanceof PdfNotFoundError) throw error
-      if (!(error instanceof BlockedError)) throw new PdfNotFoundError(`${sourceUrl.host} did not answer`)
+      if (error instanceof NetworkError) throw new PdfNotFoundError(`${error.host} did not answer`)
+      if (!(error instanceof BlockedError)) throw error
 
       const { host } = new URL(error.url)
       if (!this.refusedHosts.has(host) && !checkedHosts.has(host)) {
@@ -520,16 +522,25 @@ class PaperFetch {
   private async request(url: URL, responseType: XMLHttpRequestResponseType,
     { timeout, headers = { 'User-Agent': PaperFetch.USER_AGENT } }: { timeout?: number, headers?: Record<string, string> } = {}
   ): Promise<XMLHttpRequest> {
-    const xhr = await Zotero.HTTP.request('GET', url.href, {
+    const options = {
       responseType,
       // sci-hub.ru serves its pages with a 10-year max-age: without this a retry
       // after solving the captcha would get the cached captcha page again
       noCache: true,
       // a 404 is Sci-Hub's "no such paper" answer, not a transport error
-      successCodes: false,
+      successCodes: false as const,
       headers,
       timeout,
-    })
+    }
+    let xhr: XMLHttpRequest
+    try {
+      xhr = await Zotero.HTTP.request('GET', url.href, options)
+    } catch (error) {
+      // Every status being accepted, only a timeout or Zotero being offline end up here: no
+      // answer either, as when a firewall drops the packets instead of refusing the connection
+      Zotero.debug(`paper-fetch: no response from "${url}": ${error}`)
+      throw new NetworkError(url.host)
+    }
     if (xhr.status === HttpCodes.NO_RESPONSE) {
       // The Gecko error code (e.g. NS_ERROR_UNKNOWN_HOST) tells DNS, TLS and connection problems apart
       const channelStatus = (xhr as XMLHttpRequest & { channel?: { status: number } }).channel?.status
@@ -579,20 +590,23 @@ class PaperFetch {
   private async downloadPdf(rawUrl: string): Promise<PdfDownload> {
     const url = UrlUtil.urlToHttps(rawUrl)
     const xhr = await this.request(url, 'arraybuffer', { timeout: PDF_DOWNLOAD_TIMEOUT_MS })
-    if (xhr.status !== HttpCodes.DONE) {
-      Zotero.debug(`paper-fetch: PDF download from "${url}" failed: ${xhr.status} ${xhr.statusText}`)
-      throw new PdfNotFoundError(`Pdf download failed (${xhr.status}): ${url}`)
-    }
-
     const data = new Uint8Array((xhr.response as ArrayBuffer | null) ?? new ArrayBuffer(0))
-    const pdf = PdfUtil.trimToHeader(data)
+    const pdf = xhr.status === HttpCodes.DONE ? PdfUtil.trimToHeader(data) : null
     if (pdf) return { url, pdf }
 
-    // An HTML page in place of the PDF, possibly Sci-Hub's robot check
+    // An HTML page in place of the PDF, possibly Sci-Hub's robot check, whatever its status
     const doc = this.parseHtml(data)
     if (RobotCheck.isScihubCheck(doc)) {
       Zotero.debug(`paper-fetch: captcha requested at "${url}"`)
       throw new BlockedError('Sci-Hub asks to verify that you are not a robot', url.href, true)
+    }
+    if (xhr.status === HttpCodes.TOO_MANY_REQUESTS || xhr.status === HttpCodes.UNAVAILABLE) {
+      // Not about this PDF: the next ones would be refused too, and asking for them makes it worse
+      throw new BlockedError(`Sci-Hub answered ${xhr.status} ${xhr.statusText}`, url.href, false)
+    }
+    if (xhr.status !== HttpCodes.DONE) {
+      Zotero.debug(`paper-fetch: PDF download from "${url}" failed: ${xhr.status} ${xhr.statusText}`)
+      throw new PdfNotFoundError(`Pdf download failed (${xhr.status}): ${url}`)
     }
     const excerpt = 200
     Zotero.debug(`paper-fetch: "${url}" is not a PDF: ${doc.body?.textContent?.trim().slice(0, excerpt)}`)
