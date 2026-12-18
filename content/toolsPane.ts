@@ -4,7 +4,7 @@ declare const Zotero: IZotero
 
 class ToolsPane {
   public async updateAll(): Promise<void> {
-    Zotero.debug('scihub: updating all items')
+    Zotero.debug('paper-fetch: updating all items')
 
     const items: ZoteroItem[] = []
     for (const library of Zotero.Libraries.getAll()) {
@@ -13,7 +13,7 @@ class ToolsPane {
       items.push(...libraryItems.filter(item => item.isRegularItem()))
     }
 
-    await Zotero.Scihub.updateItems(items)
+    await Zotero.PaperFetch.updateItems(items)
   }
 }
 

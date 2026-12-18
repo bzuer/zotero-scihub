@@ -1,18 +1,18 @@
 {
   "manifest_version": 2,
-  "name": "Sci-Hub Plugin for Zotero",
+  "name": "Paper Fetch",
   "version": "__VERSION__",
-  "description": "Download papers and books by DOI from Sci-Hub",
-  "author": "ethanwillis",
-  "homepage_url": "https://github.com/ethanwillis/zotero-scihub",
+  "description": "__DESCRIPTION__",
+  "author": "bzuer",
+  "homepage_url": "__HOMEPAGE__",
   "icons": {
-    "48": "skin/default/sci-hub-logo.svg",
-    "96": "skin/default/sci-hub-logo.svg"
+    "48": "skin/default/paper-fetch.svg",
+    "96": "skin/default/paper-fetch.svg"
   },
   "applications": {
     "zotero": {
-      "id": "scihub@example.com",
-      "update_url": "https://github.com/ethanwillis/zotero-scihub/releases/latest/download/update.json",
+      "id": "paper-fetch@bzuer.github.io",
+      "update_url": "__HOMEPAGE__/releases/latest/download/update.json",
       "strict_min_version": "7.0",
       "strict_max_version": "10.0.*"
     }

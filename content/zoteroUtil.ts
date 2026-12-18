@@ -31,11 +31,11 @@ export abstract class ZoteroUtil {
       try {
         if (directory.exists()) directory.remove(true)
       } catch (cleanupError) {
-        Zotero.debug(`scihub: cannot remove "${directory.path}": ${cleanupError}`)
+        Zotero.debug(`paper-fetch: cannot remove "${directory.path}": ${cleanupError}`)
       }
       throw error
     }
-    Zotero.debug(`scihub: attached "${pdfUrl}" to "${title}" as "${filename}"`)
+    Zotero.debug(`paper-fetch: attached "${pdfUrl}" to "${title}" as "${filename}"`)
   }
 
   private static getPdfFileName(item: ZoteroItem, pdfUrl: URL, title: string): string {
@@ -67,9 +67,9 @@ export abstract class ZoteroUtil {
     const seconds = 1000
     const pw = new Zotero.ProgressWindow()
     if (isError) {
-      pw.changeHeadline('Error', undefined, `Sci-Hub: ${title}`)
+      pw.changeHeadline('Error', undefined, `Paper Fetch: ${title}`)
     } else {
-      pw.changeHeadline(`Sci-Hub: ${title}`)
+      pw.changeHeadline(`Paper Fetch: ${title}`)
     }
     pw.addDescription(body)
     pw.show()

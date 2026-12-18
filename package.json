@@ -1,7 +1,7 @@
 {
-  "name": "zotero-scihub",
-  "version": "2.0.1",
-  "description": "Download papers and books by DOI from Sci-Hub",
+  "name": "zotero-paper-fetch",
+  "version": "3.0.0",
+  "description": "Fetch the PDFs of Zotero items from Sci-Hub, Sci-Net, the item URL or open access",
   "scripts": {
     "lint": "eslint . --ext .ts --cache --cache-location .eslintcache/",
     "prebuild": "npm run lint",
@@ -11,16 +11,13 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/ethanwillis/zotero-scihub.git"
+    "url": "https://github.com/bzuer/zotero-scihub.git"
   },
-  "author": {
-    "name": "ethanwillis",
-    "email": "example@example.com"
-  },
+  "author": "bzuer",
   "bugs": {
-    "url": "https://github.com/ethanwillis/zotero-scihub/issues"
+    "url": "https://github.com/bzuer/zotero-scihub/issues"
   },
-  "homepage": "https://github.com/ethanwillis/zotero-scihub",
+  "homepage": "https://github.com/bzuer/zotero-scihub",
   "devDependencies": {
     "@istanbuljs/nyc-config-typescript": "^1.0.1",
     "@types/chai": "^4.2.21",

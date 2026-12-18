@@ -1,0 +1,11 @@
+paper-fetch-update-item =
+    .label = Fetch PDF
+paper-fetch-update-collection =
+    .label = Fetch PDFs of Collection
+paper-fetch-update-all =
+    .label = Fetch All Missing PDFs
+paper-fetch-pref-automatic-pdf-download =
+    .label = Automatic PDF Download
+paper-fetch-pref-scihub-url = Sci-Hub URL:
+paper-fetch-pref-scinet-url = Sci-Net URL (fallback for papers Sci-Hub does not have):
+paper-fetch-pref-help = If a mirror is blocked on your network, try another one, e.g. https://sci-hub.box/ (redirects to a regional mirror).

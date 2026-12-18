@@ -5,7 +5,7 @@ const AdmZip = require('adm-zip')
 
 const pkg = require('./package.json')
 const buildDir = path.join(__dirname, 'build')
-const xpiName = `zotero-scihub-${pkg.version}.xpi`
+const xpiName = `${pkg.name}-${pkg.version}.xpi`
 
 function copy(src, dest = src) {
   fs.cpSync(path.join(__dirname, src), path.join(buildDir, dest), { recursive: true })
@@ -19,11 +19,14 @@ async function build() {
     bundle: true,
     format: 'iife',
     target: ['firefox115'],
-    entryPoints: ['content/scihub.ts'],
+    entryPoints: ['content/paperFetch.ts'],
     outdir: 'build/addon/content',
   })
 
-  const manifest = fs.readFileSync(path.join(__dirname, 'manifest.json'), 'utf8').replace('__VERSION__', pkg.version)
+  const manifest = fs.readFileSync(path.join(__dirname, 'manifest.json'), 'utf8')
+    .replace('__VERSION__', pkg.version)
+    .replace('__DESCRIPTION__', pkg.description)
+    .replaceAll('__HOMEPAGE__', pkg.homepage)
   fs.writeFileSync(path.join(buildDir, 'addon/manifest.json'), manifest)
   copy('bootstrap.js', 'addon/bootstrap.js')
   copy('prefs.js', 'addon/prefs.js')
@@ -41,7 +44,7 @@ async function build() {
       [id]: {
         updates: [{
           version: pkg.version,
-          update_link: `https://github.com/ethanwillis/zotero-scihub/releases/download/v${pkg.version}/${xpiName}`,
+          update_link: `${pkg.homepage}/releases/download/v${pkg.version}/${xpiName}`,
           applications: { zotero: { strict_min_version, strict_max_version } },
         }],
       },

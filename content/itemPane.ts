@@ -5,7 +5,7 @@ class ItemPane {
   public async updateSelectedEntity(): Promise<void> {
     const zoteroPane = Zotero.getActiveZoteroPane()
     if (!zoteroPane) return
-    Zotero.debug('scihub: updating items in selected collections')
+    Zotero.debug('paper-fetch: updating items in selected collections')
     if (!zoteroPane.canEdit()) {
       zoteroPane.displayCannotEditLibraryMessage()
       return
@@ -19,15 +19,15 @@ class ItemPane {
     for (const collection of collections) {
       if (collection) items.push(...collection.getChildItems(false, false))
     }
-    await Zotero.Scihub.updateItems(items)
+    await Zotero.PaperFetch.updateItems(items)
   }
 
   public async updateSelectedItems(): Promise<void> {
     const zoteroPane = Zotero.getActiveZoteroPane()
     if (!zoteroPane) return
-    Zotero.debug('scihub: updating selected items')
+    Zotero.debug('paper-fetch: updating selected items')
     const items = zoteroPane.getSelectedItems()
-    await Zotero.Scihub.updateItems(items)
+    await Zotero.PaperFetch.updateItems(items)
   }
 }
 

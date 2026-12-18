@@ -9,23 +9,23 @@ async function startup({ id, version, rootURI }) {
   // is addressed through rootURI. Note that registerChrome() in current Firefox
   // only accepts "content", "locale" and "override" entries; a "skin" entry
   // throws NS_ERROR_ILLEGAL_VALUE and aborts the whole startup.
-  Services.scriptloader.loadSubScript(`${rootURI}content/scihub.js`)
-  Zotero.Scihub.init({ id, version, rootURI })
-  await Zotero.Scihub.startup()
+  Services.scriptloader.loadSubScript(`${rootURI}content/paperFetch.js`)
+  Zotero.PaperFetch.init({ id, version, rootURI })
+  await Zotero.PaperFetch.startup()
 }
 
 function onMainWindowLoad({ window }) {
-  Zotero.Scihub?.addToWindow(window)
+  Zotero.PaperFetch?.addToWindow(window)
 }
 
 function onMainWindowUnload({ window }) {
-  Zotero.Scihub?.removeFromWindow(window)
+  Zotero.PaperFetch?.removeFromWindow(window)
 }
 
 function shutdown() {
-  if (Zotero.Scihub) {
-    Zotero.Scihub.shutdown()
-    delete Zotero.Scihub
+  if (Zotero.PaperFetch) {
+    Zotero.PaperFetch.shutdown()
+    delete Zotero.PaperFetch
   }
 }
 

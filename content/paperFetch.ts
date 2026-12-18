@@ -57,22 +57,22 @@ class BlockedError extends Error {
 class ItemObserver implements ZoteroObserver {
   // Called when a new item is added to the library
   public async notify(event: string, _type: string, ids: [number], _extraData: Record<string, any>) {
-    const automaticPdfDownload = Zotero.Scihub.isAutomaticPdfDownload()
+    const automaticPdfDownload = Zotero.PaperFetch.isAutomaticPdfDownload()
 
     if (event === 'add' && automaticPdfDownload) {
       const items = await Zotero.Items.getAsync(ids)
-      await Zotero.Scihub.updateItems(items)
+      await Zotero.PaperFetch.updateItems(items)
     }
   }
 }
 
-class Scihub {
+class PaperFetch {
   // TOOD: only bulk-update items which are missing paper attachement
   private static readonly DEFAULT_SCIHUB_URL = 'https://sci-hub.ru/'
   // Sci-Hub stopped adding papers in 2022; newer ones are often uploaded to Sci-Net
   private static readonly DEFAULT_SCINET_URL = 'https://sci-net.xyz/'
   private static readonly DEFAULT_AUTOMATIC_PDF_DOWNLOAD = true
-  private static readonly MENU_ELEMENT_CLASS = 'zotero-scihub-menu'
+  private static readonly MENU_ELEMENT_CLASS = 'paper-fetch-menu'
   private static readonly USER_AGENT = 'Mozilla/5.0 (iPhone; CPU iPhone OS 11_3_1 like Mac OS X) AppleWebKit/603.1.30 (KHTML, like Gecko) Version/10.0 Mobile/14E304 Safari/602.1'
   private observerId: string | null = null
   private prefPaneId: string | null = null
@@ -99,38 +99,38 @@ class Scihub {
   }
 
   public getBaseScihubUrl(): string {
-    if (Zotero.Prefs.get('zoteroscihub.scihub_url') === undefined) {
-      Zotero.Prefs.set('zoteroscihub.scihub_url', Scihub.DEFAULT_SCIHUB_URL)
+    if (Zotero.Prefs.get('paperfetch.scihub_url') === undefined) {
+      Zotero.Prefs.set('paperfetch.scihub_url', PaperFetch.DEFAULT_SCIHUB_URL)
     }
 
-    return (Zotero.Prefs.get('zoteroscihub.scihub_url') as string).trim()
+    return (Zotero.Prefs.get('paperfetch.scihub_url') as string).trim()
   }
 
   public getBaseScinetUrl(): string {
-    if (Zotero.Prefs.get('zoteroscihub.scinet_url') === undefined) {
-      Zotero.Prefs.set('zoteroscihub.scinet_url', Scihub.DEFAULT_SCINET_URL)
+    if (Zotero.Prefs.get('paperfetch.scinet_url') === undefined) {
+      Zotero.Prefs.set('paperfetch.scinet_url', PaperFetch.DEFAULT_SCINET_URL)
     }
 
-    return (Zotero.Prefs.get('zoteroscihub.scinet_url') as string).trim()
+    return (Zotero.Prefs.get('paperfetch.scinet_url') as string).trim()
   }
 
   public isAutomaticPdfDownload(): boolean {
-    if (Zotero.Prefs.get('zoteroscihub.automatic_pdf_download') === undefined) {
-      Zotero.Prefs.set('zoteroscihub.automatic_pdf_download', Scihub.DEFAULT_AUTOMATIC_PDF_DOWNLOAD)
+    if (Zotero.Prefs.get('paperfetch.automatic_pdf_download') === undefined) {
+      Zotero.Prefs.set('paperfetch.automatic_pdf_download', PaperFetch.DEFAULT_AUTOMATIC_PDF_DOWNLOAD)
     }
 
-    return Zotero.Prefs.get('zoteroscihub.automatic_pdf_download') as boolean
+    return Zotero.Prefs.get('paperfetch.automatic_pdf_download') as boolean
   }
 
   public async startup(): Promise<void> {
     if (this.initialized) return
     // Register the callback in Zotero as an item observer
-    this.observerId = Zotero.Notifier.registerObserver(new ItemObserver(), ['item'], 'Scihub')
+    this.observerId = Zotero.Notifier.registerObserver(new ItemObserver(), ['item'], 'PaperFetch')
     this.prefPaneId = await Zotero.PreferencePanes.register({
       pluginID: this.pluginId,
       src: `${this.rootURI}content/preferences.xhtml`,
-      label: 'Zotero Scihub',
-      image: `${this.rootURI}skin/default/sci-hub-logo.svg`,
+      label: 'Paper Fetch',
+      image: `${this.rootURI}skin/default/paper-fetch.svg`,
     })
     for (const win of Zotero.getMainWindows()) {
       if (win.ZoteroPane) this.addToWindow(win)
@@ -155,18 +155,18 @@ class Scihub {
 
   public addToWindow(win: Window & Record<string, any>): void {
     const doc = win.document as Document & { createXULElement: (tagName: string) => HTMLElement }
-    if (doc.querySelector(`.${Scihub.MENU_ELEMENT_CLASS}`)) return
-    win.MozXULElement.insertFTLIfNeeded('zotero-scihub.ftl')
+    if (doc.querySelector(`.${PaperFetch.MENU_ELEMENT_CLASS}`)) return
+    win.MozXULElement.insertFTLIfNeeded('paper-fetch.ftl')
 
-    const icon = `${this.rootURI}skin/default/sci-hub-logo.svg`
+    const icon = `${this.rootURI}skin/default/paper-fetch.svg`
     const addMenu = (popupId: string, menuId: string, l10nId: string, command: () => Promise<void>) => {
       const popup = doc.getElementById(popupId)
       if (!popup) return
       const separator = doc.createXULElement('menuseparator')
-      separator.classList.add(Scihub.MENU_ELEMENT_CLASS)
+      separator.classList.add(PaperFetch.MENU_ELEMENT_CLASS)
       const menuitem = doc.createXULElement('menuitem')
       menuitem.id = menuId
-      menuitem.classList.add('menuitem-iconic', Scihub.MENU_ELEMENT_CLASS)
+      menuitem.classList.add('menuitem-iconic', PaperFetch.MENU_ELEMENT_CLASS)
       menuitem.setAttribute('data-l10n-id', l10nId)
       menuitem.setAttribute('image', icon)
       menuitem.addEventListener('command', () => {
@@ -175,16 +175,16 @@ class Scihub {
       popup.append(separator, menuitem)
     }
 
-    addMenu('zotero-itemmenu', 'zotero-itemmenu-scihub', 'zotero-scihub-update-item', () => this.ItemPane.updateSelectedItems())
-    addMenu('zotero-collectionmenu', 'zotero-collectionmenu-scihub', 'zotero-scihub-update-collection', () => this.ItemPane.updateSelectedEntity())
-    addMenu('menu_ToolsPopup', 'zotero-scihub-tools-updateall', 'zotero-scihub-update-all', () => this.ToolsPane.updateAll())
+    addMenu('zotero-itemmenu', 'zotero-itemmenu-paper-fetch', 'paper-fetch-update-item', () => this.ItemPane.updateSelectedItems())
+    addMenu('zotero-collectionmenu', 'zotero-collectionmenu-paper-fetch', 'paper-fetch-update-collection', () => this.ItemPane.updateSelectedEntity())
+    addMenu('menu_ToolsPopup', 'menu_ToolsPopup-paper-fetch', 'paper-fetch-update-all', () => this.ToolsPane.updateAll())
   }
 
   public removeFromWindow(win: Window): void {
-    for (const elem of Array.from(win.document.querySelectorAll(`.${Scihub.MENU_ELEMENT_CLASS}`))) {
+    for (const elem of Array.from(win.document.querySelectorAll(`.${PaperFetch.MENU_ELEMENT_CLASS}`))) {
       elem.remove()
     }
-    win.document.querySelector('[href="zotero-scihub.ftl"]')?.remove()
+    win.document.querySelector('[href="paper-fetch.ftl"]')?.remove()
   }
 
   public async updateItems(items: ZoteroItem[]): Promise<void> {
@@ -216,7 +216,7 @@ class Scihub {
 
       // Skip items which already have a PDF attached (possibly by a previous run)
       if (this.hasPdfAttachment(item)) {
-        Zotero.debug(`scihub: "${item.getField('title')}" already has a PDF attachment`)
+        Zotero.debug(`paper-fetch: "${item.getField('title')}" already has a PDF attachment`)
         continue
       }
 
@@ -224,7 +224,7 @@ class Scihub {
       const doi = this.getDoi(item)
       if (!doi) {
         ZoteroUtil.showPopup('DOI is missing', item.getField('title'), true)
-        Zotero.debug(`scihub: failed to generate URL for "${item.getField('title')}"`)
+        Zotero.debug(`paper-fetch: failed to generate URL for "${item.getField('title')}"`)
         continue
       }
 
@@ -257,7 +257,7 @@ class Scihub {
         Zotero.alert(Zotero.getMainWindow(), 'Sci-Hub',
           `${error.message} while fetching "${title}".\n\
           The run stops and the Sci-Hub page opens in Zotero: if it asks whether\n\
-          you are a robot, answer it there, then run "Update Scihub PDF" again.`)
+          you are a robot, answer it there, then run "Fetch PDF" again.`)
         Zotero.openInViewer(error.url)
         return false
       } else {
@@ -285,17 +285,17 @@ class Scihub {
       // Zotero.openInViewer() offers no event for either outcome: poll the window
       for (let waited = 0; waited < CHECK_TIMEOUT_MS; waited += CHECK_POLL_MS) {
         if (ZoteroUtil.isWindowClosed(viewer)) {
-          Zotero.debug(`scihub: robot check window closed, retrying "${title}"`)
+          Zotero.debug(`paper-fetch: robot check window closed, retrying "${title}"`)
           return true
         }
         if (await this.windowShowsCheck(viewer) === false) {
-          Zotero.debug(`scihub: robot check passed, retrying "${title}"`)
+          Zotero.debug(`paper-fetch: robot check passed, retrying "${title}"`)
           viewer.close()
           return true
         }
         await Zotero.Promise.delay(CHECK_POLL_MS)
       }
-      Zotero.debug(`scihub: robot check at "${error.url}" not answered within ${CHECK_TIMEOUT_MS} ms`)
+      Zotero.debug(`paper-fetch: robot check at "${error.url}" not answered within ${CHECK_TIMEOUT_MS} ms`)
       return false
     } finally {
       this.checkWindow = null
@@ -318,7 +318,7 @@ class Scihub {
       if (typeof html !== 'string') return null
       return this.isCaptchaPage(new DOMParser().parseFromString(html, 'text/html').body)
     } catch (error) {
-      Zotero.debug(`scihub: cannot read the robot check window: ${error}`)
+      Zotero.debug(`paper-fetch: cannot read the robot check window: ${error}`)
       return null
     }
   }
@@ -334,7 +334,7 @@ class Scihub {
       if (!(scihubError instanceof PdfNotFoundError) && !(scihubError instanceof NetworkError)) throw scihubError
       // Fall back to Sci-Net for papers Sci-Hub does not have (or cannot serve right now)
       const scinetUrl = new URL(doi, this.getBaseScinetUrl())
-      Zotero.debug(`scihub: ${scihubError.message}, trying "${scinetUrl}"`)
+      Zotero.debug(`paper-fetch: ${scihubError.message}, trying "${scinetUrl}"`)
       try {
         download = await this.downloadPdf(await this.fetchScinetPdfUrl(scinetUrl))
       } catch (scinetError) {
@@ -355,14 +355,14 @@ class Scihub {
   }
 
   private async attachOpenAccessPdf(item: ZoteroItem): Promise<boolean> {
-    Zotero.debug(`scihub: looking for an open-access copy of "${item.getField('title')}"`)
+    Zotero.debug(`paper-fetch: looking for an open-access copy of "${item.getField('title')}"`)
     try {
       // Only the open-access search: Zotero's other methods load the DOI and URL pages, which
       // without institutional access answer 403 or time out (3 x 30 s per page), and run the
       // user's custom resolvers, typically a Sci-Hub mirror this plugin already covers
       return !!(await Zotero.Attachments.addAvailableFile(item, { methods: ['oa'] }))
     } catch (error) {
-      Zotero.debug(`scihub: open-access lookup failed: ${error}`)
+      Zotero.debug(`paper-fetch: open-access lookup failed: ${error}`)
       return false
     }
   }
@@ -375,14 +375,14 @@ class Scihub {
       noCache: true,
       // a 404 is Sci-Hub's "no such paper" answer, not a transport error
       successCodes: false,
-      headers: { 'User-Agent': Scihub.USER_AGENT },
+      headers: { 'User-Agent': PaperFetch.USER_AGENT },
       timeout,
     })
     if (xhr.status === HttpCodes.NO_RESPONSE) {
       // The Gecko error code (e.g. NS_ERROR_UNKNOWN_HOST) tells DNS, TLS and connection problems apart
       const channelStatus = (xhr as XMLHttpRequest & { channel?: { status: number } }).channel?.status
       const hex = 16
-      Zotero.debug(`scihub: no response from "${url}" (DNS or network problem? channel status 0x${(channelStatus ?? 0).toString(hex)})`)
+      Zotero.debug(`paper-fetch: no response from "${url}" (DNS or network problem? channel status 0x${(channelStatus ?? 0).toString(hex)})`)
       throw new NetworkError(url.host)
     }
     return xhr
@@ -397,18 +397,18 @@ class Scihub {
     if (xhr.status === HttpCodes.DONE && pdfUrl) {
       return pdfUrl
     } else if (xhr.status === HttpCodes.DONE && this.isCaptchaPage(body)) {
-      Zotero.debug(`scihub: captcha requested at "${scihubUrl}"`)
+      Zotero.debug(`paper-fetch: captcha requested at "${scihubUrl}"`)
       throw new BlockedError('Sci-Hub asks to verify that you are not a robot', scihubUrl.href, true)
     } else if (xhr.status === HttpCodes.NOT_FOUND || xhr.status === HttpCodes.DONE) {
       // Any other 200 page (empty page, "not in the database", "try Sci-Net"...) means no PDF here
       if (!this.isPdfNotAvailable(body)) {
         const excerpt = 200
-        Zotero.debug(`scihub: unrecognised page at "${scihubUrl}": ${body?.innerText?.trim().slice(0, excerpt)}`)
+        Zotero.debug(`paper-fetch: unrecognised page at "${scihubUrl}": ${body?.innerText?.trim().slice(0, excerpt)}`)
       }
-      Zotero.debug(`scihub: PDF is not available at the moment "${scihubUrl}"`)
+      Zotero.debug(`paper-fetch: PDF is not available at the moment "${scihubUrl}"`)
       throw new PdfNotFoundError(`Pdf is not available: ${scihubUrl}`)
     } else {
-      Zotero.debug(`scihub: failed to fetch PDF from "${scihubUrl}"`)
+      Zotero.debug(`paper-fetch: failed to fetch PDF from "${scihubUrl}"`)
       throw new BlockedError(`Sci-Hub answered ${xhr.status} ${xhr.statusText}`, scihubUrl.href, false)
     }
   }
@@ -420,7 +420,7 @@ class Scihub {
     if (xhr.status === HttpCodes.DONE && rawUrl) {
       return new URL(rawUrl, xhr.responseURL || scinetUrl.href).href
     }
-    Zotero.debug(`scihub: PDF is not available on Sci-Net "${scinetUrl}"`)
+    Zotero.debug(`paper-fetch: PDF is not available on Sci-Net "${scinetUrl}"`)
     throw new PdfNotFoundError(`Pdf is not available: ${scinetUrl}`)
   }
 
@@ -428,7 +428,7 @@ class Scihub {
     const url = UrlUtil.urlToHttps(rawUrl)
     const xhr = await this.request(url, 'arraybuffer', PDF_DOWNLOAD_TIMEOUT_MS)
     if (xhr.status !== HttpCodes.DONE) {
-      Zotero.debug(`scihub: PDF download from "${url}" failed: ${xhr.status} ${xhr.statusText}`)
+      Zotero.debug(`paper-fetch: PDF download from "${url}" failed: ${xhr.status} ${xhr.statusText}`)
       throw new PdfNotFoundError(`Pdf download failed (${xhr.status}): ${url}`)
     }
 
@@ -441,11 +441,11 @@ class Scihub {
     const html = new TextDecoder().decode(data.subarray(0, htmlSample))
     const body = new DOMParser().parseFromString(html, 'text/html').body
     if (this.isCaptchaPage(body)) {
-      Zotero.debug(`scihub: captcha requested at "${url}"`)
+      Zotero.debug(`paper-fetch: captcha requested at "${url}"`)
       throw new BlockedError('Sci-Hub asks to verify that you are not a robot', url.href, true)
     }
     const excerpt = 200
-    Zotero.debug(`scihub: "${url}" is not a PDF: ${body?.textContent?.trim().slice(0, excerpt)}`)
+    Zotero.debug(`paper-fetch: "${url}" is not a PDF: ${body?.textContent?.trim().slice(0, excerpt)}`)
     throw new PdfNotFoundError(`Not a PDF: ${url}`)
   }
 
@@ -523,6 +523,6 @@ class Scihub {
   }
 }
 
-Zotero.Scihub = new Scihub()
+Zotero.PaperFetch = new PaperFetch()
 
-export { Scihub }
+export { PaperFetch }

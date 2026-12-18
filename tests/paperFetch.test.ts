@@ -11,10 +11,10 @@ import { Zotero, progressWindowSpy } from './zotero.mock'
 import { collectionItem, itemWithoutDOI, itemWithPdf, regularItem1, regularItem2, DOIinExtraItem, DOIinUrlItem, captchaItem, unavailableItem } from './zoteroItem.mock'
 globalThis.Zotero = Zotero
 
-import { Scihub } from '../content/scihub'
-Zotero.Scihub = new Scihub()
+import { PaperFetch } from '../content/paperFetch'
+Zotero.PaperFetch = new PaperFetch()
 
-describe('Scihub test', () => {
+describe('PaperFetch test', () => {
   describe('updateItems', () => {
     let attachmentSpy
     let server
@@ -69,22 +69,22 @@ describe('Scihub test', () => {
     })
 
     it('does nothing if there is no items to update', async () => {
-      await Zotero.Scihub.updateItems([])
+      await Zotero.PaperFetch.updateItems([])
       expect(attachmentSpy.notCalled).to.be.true
     })
 
     it('skips collection items', async () => {
-      await Zotero.Scihub.updateItems([collectionItem])
+      await Zotero.PaperFetch.updateItems([collectionItem])
       expect(attachmentSpy.notCalled).to.be.true
     })
 
     it('skips items without DOI', async () => {
-      await Zotero.Scihub.updateItems([itemWithoutDOI])
+      await Zotero.PaperFetch.updateItems([itemWithoutDOI])
       expect(attachmentSpy.notCalled).to.be.true
     })
 
     it('skips items which already have a PDF attachment', async () => {
-      await Zotero.Scihub.updateItems([itemWithPdf])
+      await Zotero.PaperFetch.updateItems([itemWithPdf])
       expect(attachmentSpy.notCalled).to.be.true
     })
 
@@ -100,14 +100,14 @@ describe('Scihub test', () => {
       server.respondWith('GET', 'https://sci-net.xyz/storage/2024/paper.pdf', [
         200, { 'Content-Type': 'application/pdf' }, '%PDF-1.7 sci-net paper'])
 
-      await Zotero.Scihub.updateItems([regularItem2])
+      await Zotero.PaperFetch.updateItems([regularItem2])
 
       expect(attachmentSpy.calledOnce).to.be.true
       expect(attachmentSpy.firstCall.args[0].url).to.equal('https://sci-net.xyz/storage/2024/paper.pdf')
     })
 
     it('attaches PDFs to items it processes', async () => {
-      await Zotero.Scihub.updateItems([regularItem1, DOIinExtraItem, DOIinUrlItem])
+      await Zotero.PaperFetch.updateItems([regularItem1, DOIinExtraItem, DOIinUrlItem])
 
       expect(attachmentSpy.callCount).to.equals(3)
 
@@ -128,8 +128,8 @@ describe('Scihub test', () => {
       const requestSpy = spy(Zotero.HTTP, 'request')
 
       await Promise.all([
-        Zotero.Scihub.updateItems([regularItem1, DOIinExtraItem]),
-        Zotero.Scihub.updateItems([DOIinUrlItem]),
+        Zotero.PaperFetch.updateItems([regularItem1, DOIinExtraItem]),
+        Zotero.PaperFetch.updateItems([DOIinUrlItem]),
       ])
 
       expect(requestSpy.getCalls().map(call => String(call.args[1]))).to.deep.equal([
@@ -137,7 +137,7 @@ describe('Scihub test', () => {
         'https://sci-hub.ru/10.1029/2018JA025877', 'https://example.com/doi_in_extra_item.pdf?param=val#tag',
         'https://sci-hub.ru/10.1080/00224490902775827', 'https://example.com/doi_in_url_item.pdf',
       ])
-      expect(progressWindowSpy.calledWith('Sci-Hub: Queued')).to.be.true
+      expect(progressWindowSpy.calledWith('Paper Fetch: Queued')).to.be.true
 
       requestSpy.restore()
     })
@@ -146,8 +146,8 @@ describe('Scihub test', () => {
       const itemsStub = stub(Zotero.Items, 'get').callThrough()
       itemsStub.onFirstCall().throws(new Error('database is locked'))
 
-      const first = Zotero.Scihub.updateItems([regularItem1])
-      const second = Zotero.Scihub.updateItems([DOIinExtraItem])
+      const first = Zotero.PaperFetch.updateItems([regularItem1])
+      const second = Zotero.PaperFetch.updateItems([DOIinExtraItem])
       let error: Error | undefined
       try {
         await first
@@ -166,7 +166,7 @@ describe('Scihub test', () => {
     it('stores a PDF served with a newline before its header from the header on', async () => {
       const writeSpy = spy(Zotero.File, 'putContentsAsync')
 
-      await Zotero.Scihub.updateItems([DOIinUrlItem])
+      await Zotero.PaperFetch.updateItems([DOIinUrlItem])
 
       expect(attachmentSpy.calledOnce).to.be.true
       expect(await (writeSpy.firstCall.args[1] as Blob).text()).to.equal('%PDF-1.4 doi in url item')
@@ -183,7 +183,7 @@ describe('Scihub test', () => {
       server.respondWith('GET', 'https://example.com/not_a_pdf.pdf', [
         200, { 'Content-Type': 'text/html' }, '<html><body>File not found</body></html>'])
 
-      await Zotero.Scihub.updateItems([regularItem2, regularItem1])
+      await Zotero.PaperFetch.updateItems([regularItem2, regularItem1])
 
       expect(progressWindowSpy.calledWith('Error')).to.be.true
       expect(openInViewerSpy.notCalled).to.be.true
@@ -205,7 +205,7 @@ describe('Scihub test', () => {
         '<html><body><div class="question"><div class="ask">Вы робот?</div><div class="answer">Нет</div></div></body></html>',
       ])
 
-      await Zotero.Scihub.updateItems([regularItem2, regularItem1])
+      await Zotero.PaperFetch.updateItems([regularItem2, regularItem1])
 
       // The window could not be opened (mock): the run stops and the page is offered again
       expect(alertStub.calledTwice).to.be.true
@@ -224,7 +224,7 @@ describe('Scihub test', () => {
       attachmentSpy.onFirstCall().rejects(new Error('disk full'))
       attachmentSpy.resolves(regularItem1)
 
-      await Zotero.Scihub.updateItems([regularItem1, DOIinExtraItem])
+      await Zotero.PaperFetch.updateItems([regularItem1, DOIinExtraItem])
 
       expect(progressWindowSpy.calledWith('Error')).to.be.true
       expect(openInViewerSpy.notCalled).to.be.true
@@ -235,7 +235,7 @@ describe('Scihub test', () => {
 
     it('unavailable item shows popup and continues execution', async () => {
       // regularItem2 has no PDF available
-      await Zotero.Scihub.updateItems([regularItem2, regularItem1])
+      await Zotero.PaperFetch.updateItems([regularItem2, regularItem1])
 
       expect(progressWindowSpy.calledWith('Error')).to.be.true
       expect(attachmentSpy.calledOnce).to.be.true
@@ -243,7 +243,7 @@ describe('Scihub test', () => {
 
     it('unavailable item with rich error message shows popup and continues execution', async () => {
       // unavailableItem has no PDF available, but reports different error
-      await Zotero.Scihub.updateItems([unavailableItem, regularItem1])
+      await Zotero.PaperFetch.updateItems([unavailableItem, regularItem1])
 
       expect(progressWindowSpy.calledWith('Error')).to.be.true
       expect(attachmentSpy.calledOnce).to.be.true
@@ -258,7 +258,7 @@ describe('Scihub test', () => {
       server.respondWith('GET', 'https://sci-net.xyz/storage/2024/paper.pdf#view=FitH', [
         200, { 'Content-Type': 'application/pdf' }, '%PDF-1.7 sci-net paper'])
 
-      await Zotero.Scihub.updateItems([regularItem2])
+      await Zotero.PaperFetch.updateItems([regularItem2])
 
       expect(attachmentSpy.calledOnce).to.be.true
       expect(attachmentSpy.firstCall.args[0].url).to.equal('https://sci-net.xyz/storage/2024/paper.pdf#view=FitH')
@@ -269,7 +269,7 @@ describe('Scihub test', () => {
       const openAccessStub = stub(Zotero.Attachments, 'addAvailableFile').resolves(regularItem2)
 
       // regularItem2 is on neither site
-      await Zotero.Scihub.updateItems([regularItem2])
+      await Zotero.PaperFetch.updateItems([regularItem2])
 
       expect(openAccessStub.calledOnceWith(regularItem2, { methods: ['oa'] })).to.be.true
       expect(attachmentSpy.notCalled).to.be.true
@@ -283,7 +283,7 @@ describe('Scihub test', () => {
       const alertStub = stub(Zotero, 'alert')
 
       // captachItem has weird response
-      await Zotero.Scihub.updateItems([captchaItem, regularItem1])
+      await Zotero.PaperFetch.updateItems([captchaItem, regularItem1])
 
       expect(openInViewerSpy.alwaysCalledWith('https://sci-hub.ru/captcha')).to.be.true
       expect(attachmentSpy.notCalled).to.be.true
@@ -306,7 +306,7 @@ describe('Scihub test', () => {
         return Promise.resolve()
       })
 
-      await Zotero.Scihub.updateItems([captchaItem, DOIinExtraItem])
+      await Zotero.PaperFetch.updateItems([captchaItem, DOIinExtraItem])
 
       expect(alertStub.calledOnce).to.be.true
       expect(openInViewerStub.calledOnceWith('https://sci-hub.ru/captcha')).to.be.true
@@ -323,7 +323,7 @@ describe('Scihub test', () => {
       const openInViewerStub = stub(Zotero, 'openInViewer').returns({ closed: true } as unknown as Window)
       const alertStub = stub(Zotero, 'alert')
 
-      await Zotero.Scihub.updateItems([captchaItem, regularItem1])
+      await Zotero.PaperFetch.updateItems([captchaItem, regularItem1])
 
       expect(alertStub.calledTwice).to.be.true
       expect(openInViewerStub.calledTwice).to.be.true
@@ -338,7 +338,7 @@ describe('Scihub test', () => {
       const alertStub = stub(Zotero, 'alert')
       const delaySpy = spy(Zotero.Promise, 'delay')
 
-      await Zotero.Scihub.updateItems([captchaItem, regularItem1])
+      await Zotero.PaperFetch.updateItems([captchaItem, regularItem1])
 
       // 5 minutes of 500 ms polls
       expect(delaySpy.callCount).to.equal(600)
@@ -376,7 +376,7 @@ describe('Scihub test', () => {
       const openInViewerStub = stub(Zotero, 'openInViewer').returns(viewer as unknown as Window)
       const alertStub = stub(Zotero, 'alert')
 
-      await Zotero.Scihub.updateItems([captchaItem, DOIinExtraItem])
+      await Zotero.PaperFetch.updateItems([captchaItem, DOIinExtraItem])
 
       expect(viewer.close.calledOnce).to.be.true
       expect(alertStub.calledOnce).to.be.true
@@ -394,7 +394,7 @@ describe('Scihub test', () => {
       const alertStub = stub(Zotero, 'alert')
       const delaySpy = spy(Zotero.Promise, 'delay')
 
-      await Zotero.Scihub.updateItems([regularItem2, regularItem1])
+      await Zotero.PaperFetch.updateItems([regularItem2, regularItem1])
 
       expect(alertStub.calledOnce).to.be.true
       expect(openInViewerSpy.calledOnceWith('https://sci-hub.ru/10.1119/1.2805241')).to.be.true
@@ -416,15 +416,15 @@ describe('Scihub test', () => {
         if (second) {
           viewer.closed = true
         } else {
-          second = Zotero.Scihub.updateItems([DOIinExtraItem])
+          second = Zotero.PaperFetch.updateItems([DOIinExtraItem])
         }
         return Promise.resolve()
       })
 
-      await Zotero.Scihub.updateItems([captchaItem])
+      await Zotero.PaperFetch.updateItems([captchaItem])
       await second
 
-      expect(progressWindowSpy.calledWith('Sci-Hub: Waiting for the robot check')).to.be.true
+      expect(progressWindowSpy.calledWith('Paper Fetch: Waiting for the robot check')).to.be.true
       expect(viewer.focus.calledOnce).to.be.true
       // The first run stops (still refused after the window closed), then the second one runs
       expect(attachmentSpy.calledOnce).to.be.true

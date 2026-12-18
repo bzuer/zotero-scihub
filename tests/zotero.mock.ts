@@ -21,7 +21,7 @@ class FakeLocalFile implements ZoteroLocalFile {
 }
 
 const Zotero: IZotero = new class {
-  public Scihub
+  public PaperFetch
 
   public initializationPromise = Promise.resolve()
   public debug(_msg: string) { return }

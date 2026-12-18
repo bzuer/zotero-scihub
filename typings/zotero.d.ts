@@ -58,7 +58,7 @@ interface ProgressWindow {
 }
 
 interface IZotero {
-  Scihub: import('../content/scihub').Scihub
+  PaperFetch: import('../content/paperFetch').PaperFetch
 
   initializationPromise: Promise<void>
   debug: (msg: string) => void
