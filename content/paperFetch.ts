@@ -371,12 +371,12 @@ class PaperFetch {
 
     let download: PdfDownload
     try {
-      download = await this.downloadPdf(await this.fetchScihubPdfUrl(new URL(doi, this.getBaseScihubUrl())))
+      download = await this.downloadPdf(await this.fetchScihubPdfUrl(UrlUtil.doiPage(doi, this.getBaseScihubUrl())))
     } catch (scihubError) {
       // Robot checks and other unexpected errors are handled by the caller
       if (!(scihubError instanceof PdfNotFoundError) && !(scihubError instanceof NetworkError)) throw scihubError
       // Fall back to Sci-Net for papers Sci-Hub does not have (or cannot serve right now)
-      const scinetUrl = new URL(doi, this.getBaseScinetUrl())
+      const scinetUrl = UrlUtil.doiPage(doi, this.getBaseScinetUrl())
       Zotero.debug(`paper-fetch: ${scihubError.message}, trying "${scinetUrl}"`)
       try {
         download = await this.downloadPdf(await this.fetchScinetPdfUrl(scinetUrl))
@@ -417,9 +417,8 @@ class PaperFetch {
       }
     }
     if (doi && await this.attachOpenAccessPdf(item)) return
-    const doiPage = doi && !itemUrl ? UrlUtil.parseWebUrl(doi, new URL('https://doi.org/')) : null
-    if (!doiPage) throw notFound
-    await this.attachFromSource(doiPage, item)
+    if (!doi || itemUrl) throw notFound
+    await this.attachFromSource(UrlUtil.doiPage(doi, 'https://doi.org/'), item)
   }
 
   private async attachFromSource(sourceUrl: URL, item: ZoteroItem): Promise<void> {
@@ -494,8 +493,10 @@ class PaperFetch {
     return rawUrl ? UrlUtil.parseWebUrl(rawUrl, baseUrl) : null
   }
 
+  // Null for a doi.org address: it says no more than the DOI, and leads to the same page
   private getItemUrl(item: ZoteroItem): URL | null {
-    return UrlUtil.parseWebUrl(item.getField('url'))
+    const url = UrlUtil.parseWebUrl(item.getField('url'))
+    return url && !UrlUtil.isDoiUrl(url) ? url : null
   }
 
   private parseHtml(data: Uint8Array): Document {
@@ -632,7 +633,7 @@ class PaperFetch {
 
   private getDoi(item: ZoteroItem): string | null {
     // Zotero returns '' for a field which is empty or which the item type does not have
-    return item.getField('DOI') || this.getDoiFromExtra(item) || this.getDoiFromUrl(item) || null
+    return UrlUtil.parseDoi(item.getField('DOI')) || this.getDoiFromExtra(item) || this.getDoiFromUrl(item)
   }
 
   private getDoiFromExtra(item: ZoteroItem): string | null {
@@ -640,21 +641,13 @@ class PaperFetch {
     // values in extra are <key>: <value> separated by newline
     const extra = item.getField('extra')
     const match = extra?.match(/^DOI: (.+)$/m)
-    if (match) {
-      return match[1]
-    }
-    return null
+    return match ? UrlUtil.parseDoi(match[1]) : null
   }
 
   private getDoiFromUrl(item: ZoteroItem): string | null {
     // If item was added by the doi.org url it can be extracted from its pathname
-    const url = item.getField('url')
-    const isDoiOrg = url?.match(/\bdoi\.org\b/i)
-    if (isDoiOrg) {
-      const doiPath = new URL(url).pathname
-      return decodeURIComponent(doiPath).replace(/^\//, '')
-    }
-    return null
+    const url = UrlUtil.parseWebUrl(item.getField('url'))
+    return url ? UrlUtil.parseDoi(url.href) : null
   }
 }
 

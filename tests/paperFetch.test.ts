@@ -561,6 +561,20 @@ describe('PaperFetch test', () => {
         openAccessStub.restore()
       })
 
+      it('treats a doi.org URL as no URL: the open-access search comes before its page', async () => {
+        const openAccessStub = stub(Zotero.Attachments, 'addAvailableFile').resolves(articleItem)
+
+        await Zotero.PaperFetch.updateItems([
+          makeItem('26', { title: 'doiUrl', DOI: '10.1590/4', url: 'https://doi.org/10.1590/4' }),
+          makeItem('27', { title: 'doiUrlOnly', url: 'http://dx.doi.org/10.1590/5' })])
+
+        expect(openAccessStub.calledTwice).to.be.true
+        expect(requestedUrls()).to.deep.equal(['https://sci-hub.ru/10.1590/4', 'https://sci-net.xyz/10.1590/4',
+          'https://sci-hub.ru/10.1590/5', 'https://sci-net.xyz/10.1590/5'])
+
+        openAccessStub.restore()
+      })
+
       it('looks only at the URL of an item without DOI', async () => {
         const openAccessSpy = spy(Zotero.Attachments, 'addAvailableFile')
         server.respondWith('GET', 'https://example.com/report.pdf', pdf('report'))
