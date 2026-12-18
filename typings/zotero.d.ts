@@ -82,6 +82,8 @@ interface IZotero {
   Prefs: {
     get: (pref: string) => string | number | boolean
     set: (pref: string, value: string | number | boolean) => any
+    // Whether the user changed the preference from its default
+    prefHasUserValue: (pref: string) => boolean
   }
 
   Items: {

@@ -54,6 +54,8 @@ const Zotero: IZotero = new class {
     public set(pref: string, value: string | number | boolean) {
       this.prefs[pref] = value
     }
+
+    public prefHasUserValue(pref: string) { return pref in this.prefs }
   }
 
   Items = new class {

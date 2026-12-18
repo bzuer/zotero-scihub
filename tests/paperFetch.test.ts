@@ -15,6 +15,29 @@ import { PaperFetch } from '../content/paperFetch'
 Zotero.PaperFetch = new PaperFetch()
 
 describe('PaperFetch test', () => {
+  describe('startup', () => {
+    const prefs = ['zoteroscihub.automatic_pdf_download', 'paperfetch.automatic_pdf_download',
+      'paperfetch.scihub_url', 'paperfetch.legacy_prefs_imported']
+    const clearPrefs = () => prefs.forEach(pref => { delete (Zotero.Prefs as any).prefs[pref] })
+
+    beforeEach(clearPrefs)
+    afterEach(clearPrefs)
+
+    it('imports the settings changed in the Sci-Hub plugin only once', async () => {
+      Zotero.Prefs.set('zoteroscihub.automatic_pdf_download', false)
+
+      const first = new PaperFetch()
+      await first.startup()
+      expect(Zotero.Prefs.get('paperfetch.automatic_pdf_download')).to.be.false
+      expect(Zotero.Prefs.get('paperfetch.scihub_url')).to.be.undefined
+
+      // Changed in this plugin since: the next startup keeps it
+      Zotero.Prefs.set('paperfetch.automatic_pdf_download', true)
+      await new PaperFetch().startup()
+      expect(Zotero.Prefs.get('paperfetch.automatic_pdf_download')).to.be.true
+    })
+  })
+
   describe('updateItems', () => {
     let attachmentSpy
     let server

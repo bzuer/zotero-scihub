@@ -122,8 +122,21 @@ class PaperFetch {
     return Zotero.Prefs.get('paperfetch.automatic_pdf_download') as boolean
   }
 
+  // Copies, once, the settings the user changed in the Sci-Hub plugin this one derives from.
+  // They are left in place since that plugin may still be installed
+  private importLegacyPrefs(): void {
+    if (Zotero.Prefs.get('paperfetch.legacy_prefs_imported')) return
+    for (const name of ['scihub_url', 'scinet_url', 'automatic_pdf_download']) {
+      if (Zotero.Prefs.prefHasUserValue(`zoteroscihub.${name}`)) {
+        Zotero.Prefs.set(`paperfetch.${name}`, Zotero.Prefs.get(`zoteroscihub.${name}`))
+      }
+    }
+    Zotero.Prefs.set('paperfetch.legacy_prefs_imported', true)
+  }
+
   public async startup(): Promise<void> {
     if (this.initialized) return
+    this.importLegacyPrefs()
     // Register the callback in Zotero as an item observer
     this.observerId = Zotero.Notifier.registerObserver(new ItemObserver(), ['item'], 'PaperFetch')
     this.prefPaneId = await Zotero.PreferencePanes.register({
