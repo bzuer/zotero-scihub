@@ -594,6 +594,24 @@ describe('PaperFetch test', () => {
         openAccessStub.restore()
       })
 
+      it('follows the redirects of a page and gives up on endless ones', async () => {
+        server.respondWith('GET', 'https://linkinghub.example.com/1', html('Redirecting',
+          '<meta HTTP-EQUIV="REFRESH" content="2; url=\'/select?a=b&amp;c=d\'"/>'))
+        server.respondWith('GET', 'https://linkinghub.example.com/select?a=b&c=d', html('Article', '<link type="application/pdf" href="/1.pdf"/>'))
+        server.respondWith('GET', 'https://linkinghub.example.com/1.pdf', pdf('article'))
+        server.respondWith('GET', 'https://example.com/loop', html('Loop', '<meta http-equiv="refresh" content="0;url=/loop"/>'))
+        server.respondWith('GET', 'https://example.com/reload', html('News',
+          '<noscript><meta http-equiv="refresh" content="0;url=/nojs"/></noscript>'))
+
+        await Zotero.PaperFetch.updateItems(['https://linkinghub.example.com/1', 'https://example.com/loop', 'https://example.com/reload']
+          .map(url => makeItem('28', { title: url, url })))
+
+        expect(attachmentSpy.calledOnce).to.be.true
+        expect(attachmentSpy.firstCall.args[0].url).to.equal('https://linkinghub.example.com/1.pdf')
+        expect(requestedUrls().filter(url => url.endsWith('/loop')).length).to.equal(6)
+        expect(requestedUrls().pop()).to.equal('https://example.com/reload')
+      })
+
       it('treats a doi.org URL as no URL: the open-access search comes before its page', async () => {
         const openAccessStub = stub(Zotero.Attachments, 'addAvailableFile').resolves(articleItem)
 

@@ -454,9 +454,17 @@ class PaperFetch {
   }
 
   private async fetchSourcePdf(sourceUrl: URL): Promise<PdfDownload> {
-    const page = await this.requestSource(sourceUrl)
+    const maxRefreshes = 5
+    let page = await this.requestSource(sourceUrl)
+    let pdfUrl = this.extractSourcePdfUrl(page.doc, page.url)
+    for (let refreshes = 0; !page.pdf && !pdfUrl && refreshes < maxRefreshes; refreshes++) {
+      // Zotero.HTTP.request only follows these redirects when asked for a document
+      const refreshUrl = this.extractRefreshUrl(page.doc, page.url)
+      if (!refreshUrl) break
+      page = await this.requestSource(refreshUrl)
+      pdfUrl = this.extractSourcePdfUrl(page.doc, page.url)
+    }
     if (page.pdf) return { url: page.url, pdf: page.pdf }
-    const pdfUrl = this.extractSourcePdfUrl(page.doc, page.url)
     if (!pdfUrl) throw new PdfNotFoundError(`No PDF link at ${page.url.host}`)
     const file = await this.requestSource(pdfUrl)
     if (!file.pdf) throw new PdfNotFoundError(`The PDF link at ${page.url.host} does not return a PDF`)
@@ -493,6 +501,17 @@ class PaperFetch {
     const rawUrl = doc?.querySelector('meta[name="citation_pdf_url" i][content]')?.getAttribute('content')
       || doc?.querySelector('link[type="application/pdf"][href]')?.getAttribute('href')
     return rawUrl ? UrlUtil.parseWebUrl(rawUrl, baseUrl) : null
+  }
+
+  // Where the page redirects to with a <meta http-equiv="refresh">, as the DOIs of Elsevier do
+  private extractRefreshUrl(doc: Document | null, baseUrl: URL): URL | null {
+    const meta = doc?.querySelector('meta[http-equiv="refresh" i]')
+    // In a <noscript>, it is for browsers without JavaScript
+    if (!meta || meta.closest('noscript')) return null
+    const [, delay, , rawUrl] = /^\s*(\d+)\s*;\s*url\s*=\s*(['"]?)(.+?)\2\s*$/i.exec(meta.getAttribute('content') ?? '') ?? []
+    // As Zotero does, take a longer delay for a page which reloads, not for a redirect
+    const maxDelay = 15
+    return rawUrl && Number(delay) <= maxDelay ? UrlUtil.parseWebUrl(rawUrl, baseUrl) : null
   }
 
   // Null for a doi.org address: it says no more than the DOI, and leads to the same page
