@@ -31,6 +31,7 @@ The plugin is now an independent project, derived from
 
 ### Fixes
 
+- Adding an item no longer waits for its PDF to be downloaded.
 - Read the DOI from the _Extra_ and _URL_ fields: it was ignored because Zotero reports an
   empty DOI field as an empty string.
 

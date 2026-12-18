@@ -63,14 +63,14 @@ class BlockedError extends Error {
 }
 
 class ItemObserver implements ZoteroObserver {
-  // Called when a new item is added to the library
+  // Called when a new item is added to the library. Zotero waits for its observers before it
+  // finishes saving, so this must not wait for the download: attaching the PDF is itself an
+  // 'add', and the run would wait for an observer which waits for the run
   public async notify(event: string, _type: string, ids: [number], _extraData: Record<string, any>) {
-    const automaticPdfDownload = Zotero.PaperFetch.isAutomaticPdfDownload()
-
-    if (event === 'add' && automaticPdfDownload) {
-      const items = await Zotero.Items.getAsync(ids)
-      await Zotero.PaperFetch.updateItems(items)
-    }
+    if (event !== 'add' || !Zotero.PaperFetch.isAutomaticPdfDownload()) return
+    const items = (await Zotero.Items.getAsync(ids)).filter(item => item.isRegularItem())
+    if (!items.length) return
+    Zotero.PaperFetch.updateItems(items).catch((err: unknown) => Zotero.logError(err instanceof Error ? err : String(err)))
   }
 }
 

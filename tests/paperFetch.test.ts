@@ -8,7 +8,7 @@ import { JSDOM } from 'jsdom'
 globalThis.DOMParser = new JSDOM().window.DOMParser
 
 import { Zotero, progressWindowSpy } from './zotero.mock'
-import { makeItem, collectionItem, itemWithoutDOI, itemWithPdf, regularItem1, regularItem2, DOIinExtraItem, DOIinUrlItem, captchaItem, unavailableItem } from './zoteroItem.mock'
+import { makeItem, attachmentsById, collectionItem, itemWithoutDOI, itemWithPdf, regularItem1, regularItem2, DOIinExtraItem, DOIinUrlItem, captchaItem, unavailableItem } from './zoteroItem.mock'
 globalThis.Zotero = Zotero
 
 import { PaperFetch } from '../content/paperFetch'
@@ -164,6 +164,38 @@ describe('PaperFetch test', () => {
       expect(progressWindowSpy.calledWith('Paper Fetch: Queued')).to.be.true
 
       requestSpy.restore()
+    })
+
+    it('does not make Zotero wait for the PDFs of the items it adds', async () => {
+      const registerSpy = spy(Zotero.Notifier, 'registerObserver')
+      const plugin = new PaperFetch()
+      await plugin.startup()
+      const observer = registerSpy.firstCall.args[0]
+      registerSpy.restore()
+      const autoStub = stub(Zotero.PaperFetch, 'isAutomaticPdfDownload').returns(true)
+      const updateSpy = spy(Zotero.PaperFetch, 'updateItems')
+      const itemsStub = stub(Zotero.Items, 'getAsync')
+      itemsStub.onFirstCall().resolves([regularItem1] as any)
+      itemsStub.resolves([attachmentsById[100]] as any)
+      // Zotero saves an attachment only once the observers it notifies are done
+      attachmentSpy.restore()
+      attachmentSpy = stub(Zotero.Attachments, 'createURLAttachmentFromTemporaryStorageDirectory').callsFake(async () => {
+        await observer.notify('add', 'item', [100], {})
+        return regularItem1
+      })
+
+      await observer.notify('add', 'item', [1], {})
+      expect(attachmentSpy.notCalled).to.be.true
+      // Ends with the run the observer started
+      await Zotero.PaperFetch.updateItems([])
+
+      expect(attachmentSpy.calledOnce).to.be.true
+      // The attachment itself does not start a run
+      expect(updateSpy.calledTwice).to.be.true
+
+      autoStub.restore()
+      updateSpy.restore()
+      itemsStub.restore()
     })
 
     it('starts the next batch when the previous one fails', async () => {
