@@ -1,5 +1,39 @@
 # Changelog
 
+## 3.0.0 — Paper Fetch
+
+The plugin is now an independent project, derived from
+[zotero-scihub](https://github.com/ethanwillis/zotero-scihub) 2.0.1. Checked on Zotero 10.0.11.
+
+### New identity
+
+- New name, plugin ID (`paper-fetch@bzuer.github.io`), preferences (`paperfetch.*`), icon and
+  update channel: releases of the original plugin can no longer replace this one.
+- Zotero installs it next to the original plugin instead of updating it. Remove the original
+  one; the settings changed in it are copied at the first start.
+
+### PDFs from the address in the item
+
+- When neither Sci-Hub nor Sci-Net has the PDF, it is downloaded from the item's URL, which may
+  be the PDF or an article page linking to it. Without a URL, the page of the DOI is used, after
+  the open-access search. Items with a URL and no DOI are now processed too.
+- If the site checks for robots (Bunny Shield, as on www.scielo.br, and Cloudflare are
+  recognized), the page opens in a Zotero window and the run resumes once the check is passed.
+  A site whose check is not passed is skipped for the rest of the run.
+
+### Sci-Hub
+
+- Attach the PDFs Sci-Hub serves with a newline before their header.
+- Wait for the robot check to be answered, close its window and resume with the same item,
+  also when the check hides a PDF, which Zotero used to save to the downloads folder.
+- Process one batch at a time.
+- Restrict Zotero's own lookup to its open-access search.
+
+### Fixes
+
+- Read the DOI from the _Extra_ and _URL_ fields: it was ignored because Zotero reports an
+  empty DOI field as an empty string.
+
 ## 2.0.1 — PDF file renaming
 
 - Downloaded PDFs now use Zotero's file renaming settings and parent-item

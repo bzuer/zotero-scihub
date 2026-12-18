@@ -1,43 +1,63 @@
-# Note/News:
-Big recent update that fixes lots of small issues and the major compat ones for newer version of zotero.
+# Paper Fetch
 
+This is an add-on for [Zotero](https://www.zotero.org/) 7 to 10 that downloads the PDFs of
+items with a DOI or a URL, from Sci-Hub, Sci-Net, the address recorded in the item or an
+open-access copy.
 
-# Zotero Scihub
-
-This is an add-on for [Zotero](https://www.zotero.org/) 7 to 10 that enables automatic download of PDFs for items with a DOI.
+It is an independent continuation of
+[zotero-scihub](https://github.com/ethanwillis/zotero-scihub), under the same
+[license](./LICENSE) (AGPL-3.0). It has its own plugin ID, preferences and update channel:
+releases of the original plugin do not affect it.
 
 # Quick Start Guide
 
 #### Install
 
-- Download the latest release (.xpi file) from the [Releases Page](https://github.com/ethanwillis/zotero-scihub/releases)
+- Download the latest release (.xpi file) from the [Releases Page](https://github.com/bzuer/zotero-scihub/releases)
   _Note_ If you're using Firefox as your browser, right click the xpi and select "Save As.."
 - In Zotero click "Tools" in the top menu bar and then click "Plugins"
 - Click the gear icon in the top right and select "Install Plugin From File…"
 - Browse to where you downloaded the .xpi file and select it. No restart is needed.
+- If the original plugin ("Sci-Hub Plugin for Zotero") is installed, remove it: both would
+  process every new item. The settings you changed in it are copied the first time Paper
+  Fetch starts.
 
 #### Usage
 
-Once you have the plugin installed simply, right click any item in your collections.
-There will now be a new context menu option titled "Update Scihub PDF." Once you
-click this, a PDF of the file will be downloaded from Scihub and attached to your
-item in Zotero.
+Right click an item and choose "Fetch PDF", or right click a collection and choose "Fetch
+PDFs of Collection". "Fetch All Missing PDFs" in the Tools menu processes every library.
+Unless you disable it, the PDF of every item you add is fetched too. Items which already
+have a PDF attachment are skipped.
 
-For any new papers you add after this plugin is installed, the scihub pdf will be
-automatically downloaded. Items which already have a PDF attachment are skipped.
+The plugin tries, in this order, until one has the PDF:
 
-Papers published after 2021 are mostly missing from Sci-Hub; when Sci-Hub does not
-have a paper, the plugin looks for it on [Sci-Net](https://sci-net.xyz/), where newer
-papers are uploaded by the community.
+1. Sci-Hub, by DOI.
+2. [Sci-Net](https://sci-net.xyz/), by DOI: papers published after 2021 are mostly missing
+   from Sci-Hub, and the community uploads newer ones there.
+3. The address in the item's _URL_ field, which may be the PDF itself or an article page
+   that links to it (`citation_pdf_url`, the tag publishers provide for Google Scholar).
+4. Zotero's open-access search, by DOI.
+5. The page the DOI leads to, if the _URL_ field is empty.
 
-Sci-Hub may ask you to prove that you are not a robot. When that happens the plugin
-opens the Sci-Hub page in a Zotero window: answer the question there ("No"/"Нет"),
-close the window and run "Update Scihub PDF" again. Solving it in your regular
-browser would not help, since Zotero does not see your browser's cookies.
+Items without a DOI only go through step 3.
+
+#### Robot checks
+
+Sci-Hub and some publishers (www.scielo.br, for example) may check that you are not a
+robot. The plugin then opens the page in a Zotero window, closes it once the check is
+passed, and resumes with the same item:
+
+- On Sci-Hub, answer the question ("No"/"Нет"). If it is not answered within 5 minutes, the
+  run stops.
+- On a publisher's site, the check often passes by itself; otherwise, do what the page asks.
+  Close the window to skip that site: the run goes on with the other sources and items, and
+  does not ask for that site again until the next run.
+
+Passing the check in your regular browser does not help, since Zotero does not see its cookies.
 
 #### Configuration
 
-Plugin is configured through the dedicated "Zotero Scihub" pane in Zotero's settings:
+Plugin is configured through the dedicated "Paper Fetch" pane in Zotero's settings:
 
 - _Automatic PDF Download_: fetch the PDF of every item added to the library
 - _Sci-Hub URL_: the mirror to use, `https://sci-hub.ru/` by default. If your network
@@ -63,7 +83,7 @@ Use **Node.js 22.x** and its bundled npm, matching CI. `.tool-versions` pins
 Node.js for asdf users. Run these commands from the repository root:
 
 ```sh
-git clone --branch master git@github.com:ethanwillis/zotero-scihub.git
+git clone --branch master git@github.com:bzuer/zotero-scihub.git
 cd zotero-scihub
 npm ci
 npm test
@@ -75,7 +95,7 @@ only when intentionally updating dependencies and commit the updated lockfile.
 The build runs ESLint and TypeScript checking, bundles for Firefox 115+, and
 replaces `build/` with:
 
-- `build/zotero-scihub-<version>.xpi`: installable plugin (a ZIP archive).
+- `build/zotero-paper-fetch-<version>.xpi`: installable plugin (a ZIP archive).
 - `build/addon/`: unpacked plugin.
 - `build/update.json`: Zotero update metadata pointing to the versioned release.
 
@@ -108,8 +128,11 @@ Pushing via SSH requires a GitHub SSH key with repository write access. Publishi
 is performed by the workflow's `GITHUB_TOKEN` (`contents: write`); a local GitHub
 CLI login or API token is not required.
 
-## Contributors
-Thank you Samuel Coavoux for the recent updates! https://github.com/scoavoux
+## Credits
+
+The original plugin was written by [ethanwillis](https://github.com/ethanwillis) and its
+contributors, among them [Samuel Coavoux](https://github.com/scoavoux), who adapted it to
+Zotero 10 and to the 2026 Sci-Hub site.
 
 ## [Contributing](./CONTRIBUTING.md)
 
