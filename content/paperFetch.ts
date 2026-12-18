@@ -93,6 +93,9 @@ class PaperFetch {
   // while a run is in progress) would multiply the request rate and all stop on the robot check
   private runQueue: Promise<void> = Promise.resolve()
   private pendingRuns = 0
+  // The plugin was disabled, removed or updated: the runs end, or they would go on along with
+  // those of the next instance of the plugin
+  private stopped = false
   // The window in which the current run waits for a robot check to be passed
   private checkWindow: Window | null = null
   // Publisher sites whose robot check was not passed in the current run: not tried again
@@ -148,6 +151,7 @@ class PaperFetch {
 
   public async startup(): Promise<void> {
     if (this.initialized) return
+    this.stopped = false
     this.importLegacyPrefs()
     // Register the callback in Zotero as an item observer
     this.observerId = Zotero.Notifier.registerObserver(new ItemObserver(), ['item'], 'PaperFetch')
@@ -164,6 +168,12 @@ class PaperFetch {
   }
 
   public shutdown(): void {
+    this.stopped = true
+    try {
+      this.checkWindow?.close()
+    } catch {
+      // Already closed
+    }
     if (this.observerId) {
       Zotero.Notifier.unregisterObserver(this.observerId)
       this.observerId = null
@@ -237,6 +247,7 @@ class PaperFetch {
     this.refusedHosts.clear()
     // WARN: Sequentially go through items, parallel will fail due to rate-limiting
     for (const item of items) {
+      if (this.stopped) return
       // Skip items which are not processable
       if (!item.isRegularItem()) { continue }
 
@@ -263,6 +274,7 @@ class PaperFetch {
     try {
       await this.updateItem(item)
     } catch (error) {
+      if (this.stopped) return false
       if (error instanceof PdfNotFoundError) {
         // Do not stop traversing items if PDF is missing for one of them
         ZoteroUtil.showPopup('PDF not available', `${error.message}.\n"${title}"`, true)
@@ -284,6 +296,7 @@ class PaperFetch {
           if (await this.waitForCheck(error.url, title, doc => RobotCheck.isScihubCheck(doc))) {
             return this.processItem(item, true)
           }
+          if (this.stopped) return false
         }
         Zotero.alert(Zotero.getMainWindow(), 'Sci-Hub',
           `${error.message} while fetching "${title}".\n\
@@ -303,7 +316,8 @@ class PaperFetch {
   // Opens the page in Zotero's own browser window, which shares Zotero's cookie jar: once the
   // check is passed there, the next Zotero.HTTP.request goes through (an external browser keeps
   // the cookie for itself). Resolves true once the page no longer shows the check (the window
-  // is then closed) or the user closes the window, false when the check is not passed in time
+  // is then closed) or the user closes the window, false when the check is not passed in time or
+  // the plugin is shut down
   private async waitForCheck(url: string, title: string, isCheck: (doc: Document) => boolean, customUserAgent?: string): Promise<boolean> {
     const viewer = Zotero.openInViewer(url, { customUserAgent })
     if (!viewer) return false
@@ -322,6 +336,7 @@ class PaperFetch {
     try {
       // Zotero.openInViewer() offers no event for either outcome: poll the window
       for (let waited = 0; waited < CHECK_TIMEOUT_MS; waited += CHECK_POLL_MS) {
+        if (this.stopped) return false
         if (ZoteroUtil.isWindowClosed(viewer)) {
           Zotero.debug(`paper-fetch: robot check window closed, retrying "${title}"`)
           return true
@@ -447,6 +462,7 @@ class PaperFetch {
           // The page and its PDF may be on two sites, each with its own check
           return this.downloadFromSource(sourceUrl, title, checkedHosts.add(host))
         }
+        if (this.stopped) throw new Error('The plugin was shut down')
       }
       this.refusedHosts.add(host)
       throw new PdfNotFoundError(`The robot check of ${host} was not passed`)

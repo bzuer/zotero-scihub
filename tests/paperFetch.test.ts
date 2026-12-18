@@ -725,6 +725,32 @@ describe('PaperFetch test', () => {
         expect(openInViewerStub.calledTwice).to.be.true
       })
 
+      it('ends the runs and closes the robot check window when the plugin is shut down', async () => {
+        server.respondWith('GET', 'https://www.scielo.br/j/sant/a/1/', bunnyShield)
+        const openAccessSpy = spy(Zotero.Attachments, 'addAvailableFile')
+        for (const item of [articleItem, captchaItem]) {
+          const plugin = new PaperFetch()
+          const viewer = { closed: false, close: () => { viewer.closed = true } }
+          openInViewerStub.resetHistory()
+          openInViewerStub.returns(viewer as unknown as Window)
+          alertStub.resetHistory()
+          const delayStub = stub(Zotero.Promise, 'delay').callsFake(async () => Promise.resolve(plugin.shutdown()))
+
+          await Promise.all([plugin.updateItems([item, regularItem1]), plugin.updateItems([regularItem1])])
+
+          expect(viewer.closed).to.be.true
+          expect(openInViewerStub.calledOnce).to.be.true
+          // Only the one which announces Sci-Hub's check
+          expect(alertStub.callCount).to.equal(item === captchaItem ? 1 : 0)
+          delayStub.restore()
+        }
+        expect(attachmentSpy.notCalled).to.be.true
+        expect(openAccessSpy.notCalled).to.be.true
+        expect(progressWindowSpy.calledWith('Error')).to.be.false
+
+        openAccessSpy.restore()
+      })
+
       it('looks for an open-access copy when the site of the URL fails', async () => {
         const openAccessStub = stub(Zotero.Attachments, 'addAvailableFile').resolves(articleItem)
         server.respondWith('GET', 'https://www.scielo.br/j/sant/a/1/', [500, {}, 'Internal error'])
