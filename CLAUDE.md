@@ -8,6 +8,8 @@ Paper Fetch: Zotero 7–10 bootstrapped plugin (TypeScript, bundled with esbuild
 
 **Independence from upstream.** The project derives from `ethanwillis/zotero-scihub` (AGPL-3.0: keep `LICENSE` and the credits in `README.md`) and must stay separate from it, so that an upstream release can never replace or disturb a local install. Everything Zotero identifies a plugin by is its own: the ID `paper-fetch@bzuer.github.io`, the `Zotero.PaperFetch` namespace, the `extensions.zotero.paperfetch.*` preferences, the `paper-fetch` prefix of menu IDs, Fluent IDs and debug lines, and the update URL. Do not reuse `scihub@example.com`, `Zotero.Scihub`, `zoteroscihub.*` or an `ethanwillis` URL; "Sci-Hub" in the code only refers to the website. `importLegacyPrefs` is the one exception: it copies the user's `zoteroscihub.*` settings once (`paperfetch.legacy_prefs_imported`) and leaves them in place, because the original plugin may still be installed. The plugin ID must not change after a release, or installed copies stop updating.
 
+Fixes offered to upstream go in `pr/*` branches cut from upstream's `master`, one defect each, with upstream's names and nothing specific to Paper Fetch. Reproduce the defect in upstream's own build first. Never open a pull request from a Paper Fetch branch: it would carry the new identity.
+
 The repository address is written only in `package.json` (`homepage` feeds the manifest and `update.json`; `repository` and `bugs` repeat it) and in `README.md`. The GitHub repository and the local folder are still called `zotero-scihub`.
 
 ## Commands
