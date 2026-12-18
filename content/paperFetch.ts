@@ -502,15 +502,8 @@ class PaperFetch {
   }
 
   private getDoi(item: ZoteroItem): string | null {
-    const doiField = item.getField('DOI')
-    const doiFromExtra = this.getDoiFromExtra(item)
-    const doiFromUrl = this.getDoiFromUrl(item)
-    const doi = doiField ?? doiFromExtra ?? doiFromUrl
-
-    if (doi && (typeof doi === 'string') && doi.length > 0) {
-      return doi
-    }
-    return null
+    // Zotero returns '' for a field which is empty or which the item type does not have
+    return item.getField('DOI') || this.getDoiFromExtra(item) || this.getDoiFromUrl(item) || null
   }
 
   private getDoiFromExtra(item: ZoteroItem): string | null {
