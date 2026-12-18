@@ -15,8 +15,8 @@ The plugin is now an independent project, derived from
 ### PDFs from the address in the item
 
 - When neither Sci-Hub nor Sci-Net has the PDF, it is downloaded from the item's URL, which may
-  be the PDF or an article page linking to it. Without a URL, the page of the DOI is used, after
-  the open-access search. Items with a URL and no DOI are now processed too.
+  be the PDF or an article page linking to it. Without a URL, or with a doi.org one, the page of
+  the DOI is used, after the open-access search. Items with a URL and no DOI are now processed too.
 - If the site checks for robots (Bunny Shield, as on www.scielo.br, and Cloudflare are
   recognized), the page opens in a Zotero window and the run resumes once the check is passed.
   A site whose check is not passed is skipped for the rest of the run.
@@ -26,7 +26,9 @@ The plugin is now an independent project, derived from
 - Attach the PDFs Sci-Hub serves with a newline before their header.
 - Wait for the robot check to be answered, close its window and resume with the same item,
   also when the check hides a PDF, which Zotero used to save to the downloads folder.
-- Process one batch at a time.
+- Process one batch at a time, and end it when the plugin is disabled, removed or updated.
+- Try the other sources when Sci-Hub does not answer in time.
+- Stop the run when Sci-Hub limits the requests for PDFs (HTTP 429 or 503).
 - Restrict Zotero's own lookup to its open-access search.
 
 ### Fixes
@@ -34,6 +36,7 @@ The plugin is now an independent project, derived from
 - Adding an item no longer waits for its PDF to be downloaded.
 - Read the DOI from the _Extra_ and _URL_ fields: it was ignored because Zotero reports an
   empty DOI field as an empty string.
+- Accept DOIs written as addresses (`https://doi.org/...`) or containing `#` or `?`.
 
 ## 2.0.1 — PDF file renaming
 

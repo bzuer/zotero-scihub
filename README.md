@@ -37,7 +37,7 @@ The plugin tries, in this order, until one has the PDF:
 3. The address in the item's _URL_ field, which may be the PDF itself or an article page
    that links to it (`citation_pdf_url`, the tag publishers provide for Google Scholar).
 4. Zotero's open-access search, by DOI.
-5. The page the DOI leads to, if the _URL_ field is empty.
+5. The page the DOI leads to, if the _URL_ field is empty or is a doi.org address.
 
 Items without a DOI only go through step 3.
 
