@@ -1,4 +1,4 @@
-import type { ZoteroItem, IZotero } from '../typings/zotero'
+import type { ZoteroItem, IZotero, DocumentChannel } from '../typings/zotero'
 import { UrlUtil } from './urlUtil'
 
 declare const Zotero: IZotero
@@ -58,6 +58,16 @@ export abstract class ZoteroUtil {
       return win.closed
     } catch {
       return true
+    }
+  }
+
+  // Whether the document comes from a Zotero.openInViewer() window
+  public static isLoadedBy(channel: DocumentChannel, viewer: Window): boolean {
+    try {
+      const browser = channel.loadInfo.targetBrowsingContext?.top.embedderElement
+      return !!browser && browser === viewer.document.querySelector('browser')
+    } catch {
+      return false
     }
   }
 

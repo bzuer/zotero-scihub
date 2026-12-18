@@ -50,6 +50,16 @@ interface ViewerBrowser extends Element {
   } | null
 }
 
+// Subset of the nsIChannel of a page load
+interface DocumentChannel {
+  loadInfo: { targetBrowsingContext?: { top: { embedderElement: Element | null } } | null }
+}
+
+interface MIMETypeHandlers {
+  // Returns whether the document was dealt with; Gecko opens or saves it otherwise
+  onContent: (blob: Blob, url: string | null, contentType: string, channel: DocumentChannel) => boolean
+}
+
 interface ProgressWindow {
   changeHeadline: (headline: string, icon?: string, postText?: string) => void
   addDescription: (body: string) => void
@@ -69,6 +79,11 @@ interface IZotero {
   logError: (err: Error | string) => void
   launchURL: (url: string) => void
   openInViewer: (uri: string, options?: Record<string, any>) => Window | null
+
+  // The User-Agent Zotero 10 sends to sites whose robot check rejects "Zotero/[version]"
+  VersionHeader?: {
+    getPlainFirefoxUA?: () => string
+  }
 
   Promise: {
     delay: (ms: number) => Promise<void>
@@ -105,6 +120,12 @@ interface IZotero {
       // milliseconds for the whole request, 30000 by default
       timeout?: number,
     }) => Promise<XMLHttpRequest>
+  }
+
+  // Intercepts the pages loaded in Zotero's windows by content type
+  MIMETypeHandler: {
+    addHandlers: (type: string, handlers: MIMETypeHandlers, ignoreContentDisposition?: boolean) => void
+    removeHandlers: (type: string, handlers: MIMETypeHandlers) => void
   }
 
   File: {
@@ -147,4 +168,4 @@ interface IZotero {
   }
 }
 
-export { ZoteroItem, ZoteroObserver, IZotero, IZoteroPane, ProgressWindow, ZoteroLocalFile, ViewerBrowser }
+export { ZoteroItem, ZoteroObserver, IZotero, IZoteroPane, ProgressWindow, ZoteroLocalFile, ViewerBrowser, DocumentChannel, MIMETypeHandlers }

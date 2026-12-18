@@ -133,6 +133,16 @@ const unavailableItem: ZoteroItem = new class {
   }
 }
 
+// An item with the given fields; the others are empty
+const makeItem = (id: string, fields: Record<string, string>): ZoteroItem => ({
+  id,
+  libraryID: 'regularItemLibraryID1',
+  isRegularItem: () => true,
+  getAttachments: () => [],
+  isPDFAttachment: () => false,
+  getField: (f: string) => fields[f] ?? '',
+})
+
 const pdfAttachment: ZoteroItem = new class {
   public isRegularItem() { return false }
   public getAttachments(): number[] { throw new Error('getAttachments() cannot be called on attachment items') }
@@ -158,4 +168,4 @@ const itemWithPdf: ZoteroItem = new class {
   }
 }
 
-export { itemWithPdf, attachmentsById, regularItem1, regularItem2, collectionItem, itemWithoutDOI, DOIinExtraItem, DOIinUrlItem, captchaItem, unavailableItem }
+export { makeItem, itemWithPdf, attachmentsById, regularItem1, regularItem2, collectionItem, itemWithoutDOI, DOIinExtraItem, DOIinUrlItem, captchaItem, unavailableItem }

@@ -8,10 +8,11 @@ import { JSDOM } from 'jsdom'
 globalThis.DOMParser = new JSDOM().window.DOMParser
 
 import { Zotero, progressWindowSpy } from './zotero.mock'
-import { collectionItem, itemWithoutDOI, itemWithPdf, regularItem1, regularItem2, DOIinExtraItem, DOIinUrlItem, captchaItem, unavailableItem } from './zoteroItem.mock'
+import { makeItem, collectionItem, itemWithoutDOI, itemWithPdf, regularItem1, regularItem2, DOIinExtraItem, DOIinUrlItem, captchaItem, unavailableItem } from './zoteroItem.mock'
 globalThis.Zotero = Zotero
 
 import { PaperFetch } from '../content/paperFetch'
+import type { DocumentChannel, MIMETypeHandlers } from '../typings/zotero'
 Zotero.PaperFetch = new PaperFetch()
 
 describe('PaperFetch test', () => {
@@ -101,7 +102,7 @@ describe('PaperFetch test', () => {
       expect(attachmentSpy.notCalled).to.be.true
     })
 
-    it('skips items without DOI', async () => {
+    it('skips items with neither DOI nor URL', async () => {
       await Zotero.PaperFetch.updateItems([itemWithoutDOI])
       expect(attachmentSpy.notCalled).to.be.true
     })
@@ -456,6 +457,190 @@ describe('PaperFetch test', () => {
       openInViewerStub.restore()
       alertStub.restore()
       delayStub.restore()
+    })
+
+    describe('item URL', () => {
+      const html = (body: string, head = '') => [200, { 'Content-Type': 'text/html' }, `<html><head>${head}</head><body>${body}</body></html>`]
+      const pdf = (text: string) => [200, { 'Content-Type': 'application/pdf' }, `%PDF-1.4 ${text}`]
+      const bunnyShield = [403, { 'Content-Type': 'text/html' },
+        '<html><head><title>Establishing a secure connection ...</title>' +
+        '<script src="/.bunny-shield/assets/shield-challenge.js"></script></head><body></body></html>']
+      const articleHead = '<meta name="citation_pdf_url" content="/j/sant/a/1/?format=pdf"/>'
+      // Both are on neither Sci-Hub nor Sci-Net
+      const pdfItem = makeItem('20', { title: 'pdfItem', DOI: '10.1590/1', url: 'https://www.scielo.br/j/sant/a/1/?lang=pt&format=pdf' })
+      const articleItem = makeItem('21', { title: 'articleItem', DOI: '10.1590/2', url: 'https://www.scielo.br/j/sant/a/1/' })
+      let requestSpy
+      let openInViewerStub
+      let alertStub
+
+      const requestedUrls = () => (requestSpy.getCalls() as any[]).map(call => String(call.args[1]))
+
+      beforeEach(() => {
+        requestSpy = spy(Zotero.HTTP, 'request')
+        openInViewerStub = stub(Zotero, 'openInViewer').returns(null)
+        alertStub = stub(Zotero, 'alert')
+      })
+
+      afterEach(() => {
+        requestSpy.restore()
+        openInViewerStub.restore()
+        alertStub.restore()
+      })
+
+      it('attaches the PDF the URL points to when Sci-Hub and Sci-Net do not have it', async () => {
+        server.respondWith('GET', 'https://www.scielo.br/j/sant/a/1/?lang=pt&format=pdf', pdf('article'))
+
+        await Zotero.PaperFetch.updateItems([pdfItem])
+
+        expect(requestedUrls()).to.deep.equal([
+          'https://sci-hub.ru/10.1590/1', 'https://sci-net.xyz/10.1590/1', 'https://www.scielo.br/j/sant/a/1/?lang=pt&format=pdf'])
+        expect(attachmentSpy.calledOnce).to.be.true
+        expect(attachmentSpy.firstCall.args[0].url).to.equal('https://www.scielo.br/j/sant/a/1/?lang=pt&format=pdf')
+        expect(openInViewerStub.notCalled).to.be.true
+      })
+
+      it('follows the PDF link of the page the URL points to', async () => {
+        server.respondWith('GET', 'https://www.scielo.br/j/sant/a/1/', html('Article', articleHead))
+        server.respondWith('GET', 'https://www.scielo.br/j/sant/a/1/?format=pdf', pdf('article'))
+
+        await Zotero.PaperFetch.updateItems([articleItem])
+
+        expect(attachmentSpy.calledOnce).to.be.true
+        expect(attachmentSpy.firstCall.args[0].url).to.equal('https://www.scielo.br/j/sant/a/1/?format=pdf')
+      })
+
+      it('goes to the page of the DOI when the URL field is empty', async () => {
+        server.respondWith('GET', 'https://doi.org/10.1590/4', html('Article', '<meta name="citation_pdf_url" content="https://www.scielo.br/4.pdf"/>'))
+        server.respondWith('GET', 'https://www.scielo.br/4.pdf', pdf('article'))
+
+        await Zotero.PaperFetch.updateItems([makeItem('25', { title: 'doiOnly', DOI: '10.1590/4' })])
+
+        expect(attachmentSpy.calledOnce).to.be.true
+        expect(attachmentSpy.firstCall.args[0].url).to.equal('https://www.scielo.br/4.pdf')
+      })
+
+      it('does not load the page of the DOI when there is an open-access copy', async () => {
+        const openAccessStub = stub(Zotero.Attachments, 'addAvailableFile').resolves(articleItem)
+
+        await Zotero.PaperFetch.updateItems([makeItem('25', { title: 'doiOnly', DOI: '10.1590/4' })])
+
+        expect(requestedUrls()).to.deep.equal(['https://sci-hub.ru/10.1590/4', 'https://sci-net.xyz/10.1590/4'])
+
+        openAccessStub.restore()
+      })
+
+      it('looks only at the URL of an item without DOI', async () => {
+        const openAccessSpy = spy(Zotero.Attachments, 'addAvailableFile')
+        server.respondWith('GET', 'https://example.com/report.pdf', pdf('report'))
+
+        await Zotero.PaperFetch.updateItems([
+          makeItem('22', { title: 'report', url: 'https://example.com/report.pdf' }),
+          makeItem('23', { title: 'page', url: 'https://example.com/page' }),
+        ])
+
+        expect(requestedUrls()).to.deep.equal(['https://example.com/report.pdf', 'https://example.com/page'])
+        expect(attachmentSpy.calledOnce).to.be.true
+        expect(attachmentSpy.firstCall.args[0].title).to.equal('report')
+        expect(openAccessSpy.notCalled).to.be.true
+        expect(progressWindowSpy.calledWith('Error')).to.be.true
+
+        openAccessSpy.restore()
+      })
+
+      it('opens the robot check of the site in Zotero and resumes with the same URL once it is passed', async () => {
+        server.respondWith('GET', 'https://www.scielo.br/j/sant/a/1/', bunnyShield)
+        const pages = [String(bunnyShield[2]), '<html><body>Article</body></html>']
+        const sendQuery = async (_message: string) => {
+          const page = pages.shift()
+          if (!pages.length) {
+            server.respondWith('GET', 'https://www.scielo.br/j/sant/a/1/', html('Article', articleHead))
+            server.respondWith('GET', 'https://www.scielo.br/j/sant/a/1/?format=pdf', pdf('article'))
+          }
+          return Promise.resolve(page)
+        }
+        const browser = {
+          currentURI: { spec: 'https://www.scielo.br/j/sant/a/1/' },
+          browsingContext: { currentWindowGlobal: { getActor: (_name: string) => ({ sendQuery }) } },
+        }
+        const viewer = { closed: false, close: spy(), document: { querySelector: (_selector: string) => browser } }
+        openInViewerStub.returns(viewer as unknown as Window)
+        Zotero.VersionHeader = { getPlainFirefoxUA: () => 'Firefox/140.0' }
+
+        await Zotero.PaperFetch.updateItems([articleItem])
+        delete Zotero.VersionHeader
+
+        // The window and the requests send the same User-Agent: the cookie of the check may depend on it
+        expect(openInViewerStub.calledOnceWith('https://www.scielo.br/j/sant/a/1/', { customUserAgent: 'Firefox/140.0' })).to.be.true
+        expect(requestSpy.lastCall.args[2].headers).to.deep.equal({ 'User-Agent': 'Firefox/140.0' })
+        expect(viewer.close.calledOnce).to.be.true
+        expect(alertStub.notCalled).to.be.true
+        expect(requestedUrls()).to.deep.equal([
+          'https://sci-hub.ru/10.1590/2', 'https://sci-net.xyz/10.1590/2', 'https://www.scielo.br/j/sant/a/1/',
+          'https://www.scielo.br/j/sant/a/1/', 'https://www.scielo.br/j/sant/a/1/?format=pdf'])
+        expect(attachmentSpy.calledOnce).to.be.true
+      })
+
+      it('takes a PDF served in the robot check window as the sign that the check is passed', async () => {
+        const url = 'https://www.scielo.br/j/sant/a/1/?lang=pt&format=pdf'
+        server.respondWith('GET', url, bunnyShield)
+        const browser = {}
+        const viewer = { closed: false, close: spy(), document: { querySelector: (_selector: string) => browser } }
+        openInViewerStub.returns(viewer as unknown as Window)
+        const addSpy = spy(Zotero.MIMETypeHandler, 'addHandlers')
+        const removeSpy = spy(Zotero.MIMETypeHandler, 'removeHandlers')
+        const channelOf = (embedderElement: unknown) =>
+          ({ loadInfo: { targetBrowsingContext: { top: { embedderElement } } } }) as DocumentChannel
+        const handled: boolean[] = []
+        const delayStub = stub(Zotero.Promise, 'delay').callsFake(async () => {
+          const { onContent } = addSpy.firstCall.args[1] as MIMETypeHandlers
+          // A PDF loaded elsewhere is left alone
+          handled.push(onContent(new Blob([]), url, 'application/pdf', channelOf({})))
+          expect(viewer.close.notCalled).to.be.true
+          server.respondWith('GET', url, pdf('article'))
+          handled.push(onContent(new Blob([]), url, 'application/pdf', channelOf(browser)))
+          return Promise.resolve()
+        })
+
+        await Zotero.PaperFetch.updateItems([pdfItem])
+
+        expect(handled).to.deep.equal([false, true])
+        expect(viewer.close.calledOnce).to.be.true
+        expect(attachmentSpy.calledOnce).to.be.true
+        expect(removeSpy.calledOnceWith('application/pdf', addSpy.firstCall.args[1])).to.be.true
+
+        delayStub.restore()
+        addSpy.restore()
+        removeSpy.restore()
+      })
+
+      it('opens the robot check of a site once per run and goes on with the other items when it is not passed', async () => {
+        server.respondWith('GET', 'https://www.scielo.br/j/sant/a/1/', bunnyShield)
+        openInViewerStub.returns({ closed: true } as unknown as Window)
+
+        await Zotero.PaperFetch.updateItems([articleItem, articleItem, regularItem1])
+        expect(openInViewerStub.calledOnce).to.be.true
+        expect(alertStub.notCalled).to.be.true
+        expect(attachmentSpy.calledOnce).to.be.true
+        expect(attachmentSpy.firstCall.args[0].title).to.equal('regularItemTitle1')
+
+        // The next run asks again
+        await Zotero.PaperFetch.updateItems([articleItem])
+        expect(openInViewerStub.calledTwice).to.be.true
+      })
+
+      it('looks for an open-access copy when the site of the URL fails', async () => {
+        const openAccessStub = stub(Zotero.Attachments, 'addAvailableFile').resolves(articleItem)
+        server.respondWith('GET', 'https://www.scielo.br/j/sant/a/1/', [500, {}, 'Internal error'])
+        server.respondWith('GET', 'https://down.example.com/', xhr => { xhr.error() })
+
+        await Zotero.PaperFetch.updateItems([
+          articleItem, makeItem('24', { title: 'down', DOI: '10.1590/3', url: 'https://down.example.com/' })])
+
+        expect(openAccessStub.calledTwice).to.be.true
+        expect(progressWindowSpy.calledWith('Error')).to.be.false
+
+        openAccessStub.restore()
+      })
     })
   })
 })

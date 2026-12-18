@@ -1,4 +1,4 @@
-import { IZotero, ZoteroItem, ZoteroObserver, ProgressWindow, ZoteroLocalFile } from '../typings/zotero'
+import { IZotero, ZoteroItem, ZoteroObserver, ProgressWindow, ZoteroLocalFile, MIMETypeHandlers } from '../typings/zotero'
 import { regularItem1, regularItem2, attachmentsById } from './zoteroItem.mock'
 import { spy } from 'sinon'
 
@@ -93,6 +93,11 @@ const Zotero: IZotero = new class {
       xhr.send()
       return Promise.resolve(xhr)
     }
+  }
+
+  public MIMETypeHandler = new class {
+    public addHandlers(_type: string, _handlers: MIMETypeHandlers, _ignoreContentDisposition?: boolean) { return }
+    public removeHandlers(_type: string, _handlers: MIMETypeHandlers) { return }
   }
 
   public File = new class {

@@ -20,6 +20,19 @@ describe('UrlUtil test', () => {
     })
   })
 
+  describe('parseWebUrl', () => {
+    it('accepts web addresses, relative to a base if any', () => {
+      expect(UrlUtil.parseWebUrl(' http://example.com/a ')?.href).to.equal('http://example.com/a')
+      expect(UrlUtil.parseWebUrl('../b.pdf', new URL('https://example.com/a/'))?.href).to.equal('https://example.com/b.pdf')
+    })
+
+    it('rejects anything else', () => {
+      expect(UrlUtil.parseWebUrl('')).to.be.null
+      expect(UrlUtil.parseWebUrl('www.example.com')).to.be.null
+      expect(UrlUtil.parseWebUrl('file:///etc/hosts')).to.be.null
+    })
+  })
+
   describe('extractFileNameFromUrl', () => {
     it('returns the last part of the path', () => {
       const url = new URL('http://example.com/long/ass/path/filename.pdf?param=val#section')
